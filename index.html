@@ -113,6 +113,9 @@
 
 const GAME_W = 480, GAME_H = 270;
 const CELL = 16;
+const WAVES_TO_WIN = 10;           // сколько волн в зоне 1 до победы
+const INTERMISSION_TIME = 2.5;     // пауза между волнами (ускорено)
+const MECH_DOOR_SURGE = 18;        // сколько зомби спавнится при открытии двери
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 canvas.width = GAME_W;
@@ -180,7 +183,9 @@ const sfx = {
   pickupHealth: () => { playTone(520, 0.12, 'triangle', 0.3, 780); },
   pickupMech: () => { playTone(400, 0.15, 'square', 0.3, 800); playTone(800, 0.15, 'square', 0.2, 1200); },
   doorOpen: () => { playTone(120, 0.5, 'sawtooth', 0.35, 60); playNoise(0.4, 0.3, 500); },
-  doorLocked: () => { playTone(90, 0.15, 'square', 0.25, 60); }
+  doorLocked: () => { playTone(90, 0.15, 'square', 0.25, 60); },
+  empty: () => { playTone(200, 0.06, 'square', 0.3, 150); },
+  win: () => { playTone(400, 0.2, 'square', 0.3, 800); playTone(600, 0.3, 'square', 0.25, 1000); }
 };
 function vibrate(ms) { if (settings.vibration && navigator.vibrate) navigator.vibrate(ms); }
 
@@ -474,7 +479,6 @@ function lineClear(zone, c0, r0, c1, r1) {
   return false;
 }
 
-// «жадный» шаг к игроку по соседним проходимым клеткам — фолбэк, если A* не нашёл путь
 function greedyStep(zone, ex, ey, px, py) {
   const g = zone.grid;
   const ec = Math.floor(ex / CELL), er = Math.floor(ey / CELL);
@@ -540,6 +544,14 @@ const MECHANICS_REQUIRED = 5;
 let zombieKillsSinceMech = 0;
 let doorOpenMsgTimer = 0;
 
+// тосты (всплывающие сообщения)
+const toasts = []; // { text, color, life, maxLife }
+function showToast(text, color) {
+  toasts.push({ text, color: color || '#fc6', life: 1.8, maxLife: 1.8 });
+  if (toasts.length > 4) toasts.shift();
+}
+let prevShotgunAmmo = 0, prevRifleAmmo = 0;
+
 const weapons = [
   { name: 'PISTOL', ammo: Infinity, maxAmmo: Infinity, damage: 10, fireRate: 0.22, bulletSpeed: 260, spread: 0.02, pellets: 1, color: '#ff8' },
   { name: 'SHOTGUN', ammo: 0, maxAmmo: 40, damage: 8, fireRate: 0.55, bulletSpeed: 220, spread: 0.25, pellets: 5, color: '#f80' },
@@ -549,14 +561,14 @@ let activeSlot = 0;
 let fireCooldown = 0;
 
 let state = 'menu';
+let gameWon = false;
 
-// --- ЦЕЛИ ---
 function getObjectiveText() {
   if (currentZone === ZONE_CHURCH) {
     if (mechanicsCollected < MECHANICS_REQUIRED) return 'ЦЕЛЬ: УБЕЙ ВСЕХ ТВАРЕЙ И СОБЕРИ МЕХАНИЗМЫ (' + mechanicsCollected + '/' + MECHANICS_REQUIRED + ')';
     return 'ЦЕЛЬ: ДОБЕРИСЬ ДО ДВЕРИ';
   }
-  return 'ЦЕЛЬ: ВЫЖИВИ ИЛИ СДОХНИ КАК ОДНА ИЗ ЭТИХ ТВАРЕЙ';
+  return 'ЦЕЛЬ: ПРОЙДИ ' + WAVES_TO_WIN + ' ВОЛН ИЛИ СДОХНИ (' + Math.min(wave, WAVES_TO_WIN) + '/' + WAVES_TO_WIN + ')';
 }
 
 // --- ENEMY ---
@@ -602,7 +614,19 @@ function startWave() {
   waveState = 'clearing';
   sfx.growl();
 }
-function nextWave() { wave++; startWave(); }
+function nextWave() {
+  wave++;
+  if (currentZone === ZONE_STREET && wave > WAVES_TO_WIN) {
+    // ПОБЕДА
+    gameWon = true;
+    state = 'menu';
+    document.getElementById('overlay').classList.remove('hidden');
+    sfx.win();
+    resetRun();
+    return;
+  }
+  startWave();
+}
 
 // --- ДРОП ---
 function dropLoot(e) {
@@ -623,18 +647,41 @@ function dropLoot(e) {
 
 function applyPickup(p) {
   if (p.type === 'shotgunAmmo') {
-    weapons[1].ammo = Math.min(weapons[1].maxAmmo, weapons[1].ammo + 5); sfx.pickup();
+    const before = weapons[1].ammo;
+    weapons[1].ammo = Math.min(weapons[1].maxAmmo, weapons[1].ammo + 5);
+    const gained = weapons[1].ammo - before;
+    showToast('+' + gained + ' ПАТРОНОВ ДРОБОВИКА', '#f80');
+    sfx.pickup();
   } else if (p.type === 'rifleAmmo') {
-    weapons[2].ammo = Math.min(weapons[2].maxAmmo, weapons[2].ammo + 30); sfx.pickup();
+    const before = weapons[2].ammo;
+    weapons[2].ammo = Math.min(weapons[2].maxAmmo, weapons[2].ammo + 30);
+    const gained = weapons[2].ammo - before;
+    showToast('+' + gained + ' ПАТРОНОВ ВИНТОВКИ', '#8cf');
+    sfx.pickup();
   } else if (p.type === 'health') {
-    player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.35); sfx.pickupHealth();
+    player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.35);
+    showToast('+' + Math.round(player.maxHp * 0.35) + ' HP', '#f44');
+    sfx.pickupHealth();
   } else if (p.type === 'mech') {
-    mechanicsCollected++; sfx.pickupMech();
+    mechanicsCollected++;
+    showToast('МЕХАНИЗМ ' + mechanicsCollected + '/' + MECHANICS_REQUIRED, '#fd0');
+    sfx.pickupMech();
     if (mechanicsCollected >= MECHANICS_REQUIRED && !getZone().door.open) {
       getZone().door.open = true;
       buildGrid(getZone());
       sfx.doorOpen();
       doorOpenMsgTimer = 3.0;
+      // Наплыв зомби в центре карты
+      const zone = getZone();
+      for (let i = 0; i < MECH_DOOR_SURGE; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const rad = 40 + Math.random() * 120;
+        const sx = zone.w/2 + Math.cos(angle) * rad;
+        const sy = zone.h/2 + Math.sin(angle) * rad;
+        const type = Math.random() < 0.4 ? 'runner' : 'walker';
+        spawnEnemy(type, sx, sy, 1 + (wave-1)*0.12, 1 + (wave-1)*0.03);
+      }
+      showToast('ДВЕРЬ ОТКРЫТА! ОНИ ИДУТ!', '#f00');
     }
   }
 }
@@ -716,7 +763,16 @@ function update(dt) {
   const wpn = weapons[activeSlot];
   if (input.firing && fireCooldown <= 0 && (wpn.ammo > 0 || wpn.ammo === Infinity)) {
     fireWeapon(wpn);
+  } else if (input.firing && fireCooldown <= 0 && wpn.ammo === 0) {
+    // пусто — щелчок
+    if (fireCooldown <= 0) { sfx.empty(); fireCooldown = 0.3; }
   }
+
+  // Проверка «патроны закончились» (переход >0 → 0)
+  if (prevShotgunAmmo > 0 && weapons[1].ammo === 0) showToast('ПАТРОНЫ ДРОБОВИКА ЗАКОНЧИЛИСЬ', '#f66');
+  if (prevRifleAmmo > 0 && weapons[2].ammo === 0) showToast('ПАТРОНЫ ВИНТОВКИ ЗАКОНЧИЛИСЬ', '#f66');
+  prevShotgunAmmo = weapons[1].ammo;
+  prevRifleAmmo = weapons[2].ammo;
 
   // Волны
   if (waveState === 'intermission') {
@@ -724,7 +780,7 @@ function update(dt) {
     if (intermissionTimer <= 0) { waveState = 'spawning'; nextWave(); }
   } else if (waveState === 'clearing' && enemies.length === 0) {
     waveState = 'intermission';
-    intermissionTimer = 4.0;
+    intermissionTimer = INTERMISSION_TIME;
   }
 
   // Пули
@@ -756,7 +812,6 @@ function update(dt) {
     const e = enemies[i];
     if (e.hitFlash > 0) e.hitFlash -= dt;
 
-    // антизастревание: если почти не двигался — пересчёт пути
     const movedDist = Math.hypot(e.x - e.lastX, e.y - e.lastY);
     if (movedDist < 0.3) e.stuckTimer += dt;
     else e.stuckTimer = 0;
@@ -772,7 +827,6 @@ function update(dt) {
       e.pathTimer = 0.6;
       const path = findPath(zone, e.x, e.y, player.x, player.y);
       if (path && path.length > 1) {
-        // сглаживание
         const simplified = [path[0]];
         let last = path[0];
         for (let k = 1; k < path.length; k++) {
@@ -799,7 +853,6 @@ function update(dt) {
         if (e.pathIdx >= e.path.length) e.path = null;
       }
     } else {
-      // нет пути: прямая видимость или жадный шаг
       const pc = Math.floor(player.x/CELL), pr = Math.floor(player.y/CELL);
       const ec = Math.floor(e.x/CELL), er = Math.floor(e.y/CELL);
       if (lineClear(zone, ec, er, pc, pr)) {
@@ -821,7 +874,6 @@ function update(dt) {
     }
     clampToZone(e, zone);
 
-    // расталкивание ДО resolve
     for (let j = 0; j < enemies.length; j++) {
       if (j === i) continue;
       const o = enemies[j];
@@ -836,7 +888,6 @@ function update(dt) {
     }
     resolveEntityWalls(e, zone.walls);
 
-    // атака
     const pdx = player.x - e.x, pdy = player.y - e.y;
     const pdist = Math.hypot(pdx, pdy);
     if (pdist < (e.w/2 + player.w/2)) {
@@ -877,6 +928,12 @@ function update(dt) {
     if (p.life <= 0) particles.splice(i,1);
   }
 
+  // Тосты
+  for (let i = toasts.length-1; i >= 0; i--) {
+    toasts[i].life -= dt;
+    if (toasts[i].life <= 0) toasts.splice(i,1);
+  }
+
   if (player.hp <= 0) {
     state = 'menu';
     document.getElementById('overlay').classList.remove('hidden');
@@ -892,9 +949,12 @@ function resetRun() {
   zone.door.open = false;
   player.x = zone.playerStart.x; player.y = zone.playerStart.y;
   enemies.length = 0; bloodPuddles.length = 0; pickups.length = 0; particles.length = 0; bullets.length = 0;
+  toasts.length = 0;
   wave = 1; kills = 0; waveState = 'spawning'; intermissionTimer = 0;
   mechanicsCollected = 0; zombieKillsSinceMech = 0;
   hurtFlash = 0; cameraShake = 0; hurtSfxCd = 0; doorOpenMsgTimer = 0; doorLockedCd = 0;
+  prevShotgunAmmo = 0; prevRifleAmmo = 0;
+  gameWon = false;
 }
 
 function fireWeapon(wpn) {
@@ -1102,6 +1162,21 @@ function drawMinimap() {
   ctx.fillRect(mx + player.x*scale - 1, my + player.y*scale - 1, 2, 2);
 }
 
+function drawToasts() {
+  ctx.textAlign = 'center';
+  for (let i = 0; i < toasts.length; i++) {
+    const t = toasts[i];
+    const alpha = Math.min(1, t.life / 0.4);
+    ctx.globalAlpha = alpha;
+    ctx.font = 'bold 9px monospace';
+    ctx.fillStyle = '#000';
+    ctx.fillText(t.text, GAME_W/2 + 1, GAME_H - 46 - i * 12 + 1);
+    ctx.fillStyle = t.color;
+    ctx.fillText(t.text, GAME_W/2, GAME_H - 46 - i * 12);
+  }
+  ctx.globalAlpha = 1;
+}
+
 function drawHUD() {
   ctx.fillStyle = 'rgba(20,0,0,0.7)'; ctx.fillRect(4, 4, 24, 24);
   ctx.strokeStyle = '#600'; ctx.strokeRect(4.5, 4.5, 23, 23);
@@ -1115,7 +1190,6 @@ function drawHUD() {
   const enemiesLeftTxt = waveState === 'clearing' ? ('врагов: ' + enemies.length) : (waveState === 'intermission' ? ('следующая через ' + Math.ceil(intermissionTimer) + '...') : '');
   ctx.fillText(enemiesLeftTxt + '   киллов: ' + kills, GAME_W/2, 26);
 
-  // Цель
   ctx.font = 'bold 8px monospace'; ctx.fillStyle = '#fc6'; ctx.textAlign = 'left';
   ctx.fillText(getObjectiveText(), 8, 40);
 
@@ -1144,6 +1218,7 @@ function drawHUD() {
   }
 
   drawMinimap();
+  drawToasts();
 
   if (doorOpenMsgTimer > 0) {
     ctx.textAlign = 'center'; ctx.font = 'bold 12px monospace';
