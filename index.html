@@ -43,6 +43,10 @@
     max-width: min(90vw, 340px); line-height: 1.5;
     padding: 8px; border: 1px dashed #400; background: rgba(30,0,0,0.4);
   }
+  .records {
+    font-size: clamp(9px, 2.4vw, 11px); color: #a55; letter-spacing: 1px;
+    margin-top: 12px; text-align: center; line-height: 1.6;
+  }
   .btn {
     min-width: 200px; min-height: 52px; padding: 12px 28px;
     font-size: clamp(15px, 3.6vw, 19px); font-weight: bold; letter-spacing: 3px; cursor: pointer;
@@ -70,6 +74,63 @@
   #rotateHint .icon { font-size: 80px; margin-bottom: 20px; animation: rotate 1.5s infinite; }
   @keyframes rotate { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(90deg); } }
   .hud-hint { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); font-size: 11px; color: #600; text-align: center; }
+
+  /* Экраны сложности, истории, gameover, victory */
+  .screen {
+    position: fixed; inset: 0; display: none; z-index: 30;
+    background: #000; flex-direction: column; align-items: center; justify-content: center;
+    padding: 20px; overflow-y: auto;
+  }
+  .screen.show { display: flex; }
+  .screen h2 { font-size: clamp(20px, 5vw, 32px); color: #f33; letter-spacing: 4px; margin-bottom: 24px; text-align: center; }
+  .screen .btn { min-width: 240px; }
+  .diff-desc { font-size: 12px; color: #a55; max-width: 360px; text-align: center; margin-bottom: 16px; line-height: 1.5; }
+
+  /* Свиток истории */
+  #storyScreen { background: #000; }
+  .scroll {
+    background: #f5eeda; color: #3a0a0a;
+    max-width: min(92vw, 520px); width: 100%;
+    padding: 28px 24px; position: relative;
+    box-shadow: 0 0 30px rgba(255,0,0,0.25), inset 0 0 60px rgba(120,60,20,0.15);
+    border: 3px solid #a88a55;
+    font-family: 'Courier New', monospace;
+    line-height: 1.7; font-size: clamp(13px, 3.6vw, 16px);
+    letter-spacing: 0.5px;
+    text-align: left;
+    border-radius: 2px;
+    transform-origin: center top;
+    animation: unfurl 0.7s ease-out;
+  }
+  @keyframes unfurl {
+    from { transform: scaleY(0.2); opacity: 0; }
+    to { transform: scaleY(1); opacity: 1; }
+  }
+  .scroll .story-head { font-size: clamp(15px, 4vw, 19px); font-weight: bold; color: #7a0a0a; letter-spacing: 2px; margin-bottom: 12px; text-align: center; border-bottom: 1px solid #a88a55; padding-bottom: 10px; }
+  .scroll .story-body { white-space: pre-line; }
+  .scroll .story-sig { margin-top: 16px; font-style: italic; color: #7a0a0a; text-align: right; }
+  .scroll .btn { display: block; margin: 20px auto 0; background: #3a0a0a; color: #f5eeda; border: 2px solid #7a0a0a; min-width: 180px; }
+  .scroll .btn:active { background: #7a0a0a; color: #fff; }
+
+  .gameover-title {
+    font-size: clamp(48px, 16vw, 120px); font-weight: bold;
+    color: #c00; letter-spacing: 8px; text-align: center;
+    text-shadow: 0 0 30px #f00, 0 0 60px #900, 0 4px 0 #400;
+    animation: goPulse 1.4s infinite;
+    font-family: 'Courier New', monospace;
+  }
+  @keyframes goPulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.05); }
+  }
+  .stats-box { color: #c77; font-size: clamp(11px, 3vw, 14px); letter-spacing: 1.5px; line-height: 1.8; text-align: center; margin: 20px 0; }
+  .stats-box b { color: #f55; }
+  .victory-title {
+    font-size: clamp(40px, 13vw, 100px); font-weight: bold;
+    color: #6c6; letter-spacing: 8px; text-align: center;
+    text-shadow: 0 0 30px #0f0, 0 0 60px #080, 0 4px 0 #030;
+    animation: goPulse 1.4s infinite;
+  }
 </style>
 </head>
 <body>
@@ -87,6 +148,7 @@
   <button class="btn" id="btnFullscreen">FULLSCREEN</button>
   <button class="btn" id="btnSettings">SETTINGS</button>
   <div class="devtip">СОВЕТ ОТ РАЗРАБОТЧИКА: ДОБАВЬТЕ ИГРУ НА РАБОЧИЙ СТОЛ ТЕЛЕФОНА</div>
+  <div class="records" id="recordsBox"></div>
 </div>
 
 <div id="pauseOverlay">
@@ -108,14 +170,57 @@
   <button class="btn" id="btnCloseSettings" style="margin-top:20px;">BACK</button>
 </div>
 
+<!-- ЭКРАН СЛОЖНОСТИ -->
+<div class="screen" id="difficultyScreen">
+  <h2>ВЫБЕРИ СЛОЖНОСТЬ</h2>
+  <button class="btn" id="btnDiffEasy">ЛЁГКАЯ</button>
+  <div class="diff-desc">Враги слабее, урон ниже. Для тех, кто пришёл за историей.</div>
+  <button class="btn" id="btnDiffNormal">НОРМАЛЬНАЯ</button>
+  <div class="diff-desc">Стандартный баланс. Как задумано.</div>
+  <button class="btn" id="btnDiffHard">ХАРДКОР</button>
+  <div class="diff-desc">Враги крепче, бьют больнее и быстрее. Только для одержимых.</div>
+</div>
+
+<!-- ЭКРАН ИСТОРИИ -->
+<div class="screen" id="storyScreen">
+  <div class="scroll">
+    <div class="story-head">ЗАПОВЕДЬ ПРЕПОДОБНОГО СЕРГИЯ</div>
+    <div class="story-body">Ты — преподобный отец Сергий.
+
+С ранних лет ты проводил службы. Отпускал грехи низшим сословиям: шлюхам, мошенникам, убийцам. Ты знал их всех по имени — и по грехам.
+
+Но настал день, когда грехи эти воплотились в их плоти и крови. Стадо твоё восстало.
+
+Отпусти им грехи со свинцом.</div>
+    <div class="story-sig">— во имя Отца, и Сына, и Святого Духа</div>
+    <button class="btn" id="btnSkipStory">ПРОПУСТИТЬ</button>
+  </div>
+</div>
+
+<!-- GAME OVER -->
+<div class="screen" id="gameoverScreen">
+  <div class="gameover-title">ПОТРАЧЕНО</div>
+  <div class="stats-box" id="goStats"></div>
+  <button class="btn" id="btnRetry">ЗАНОВО</button>
+  <button class="btn" id="btnGoMenu">В МЕНЮ</button>
+</div>
+
+<!-- VICTORY -->
+<div class="screen" id="victoryScreen">
+  <div class="victory-title">ТЫ ВЫЖИЛ</div>
+  <div class="stats-box" id="vicStats"></div>
+  <button class="btn" id="btnVicAgain">ЗАНОВО</button>
+  <button class="btn" id="btnVicMenu">В МЕНЮ</button>
+</div>
+
 <script>
 'use strict';
 
 const GAME_W = 480, GAME_H = 270;
 const CELL = 16;
-const WAVES_TO_WIN = 10;           // сколько волн в зоне 1 до победы
-const INTERMISSION_TIME = 2.5;     // пауза между волнами (ускорено)
-const MECH_DOOR_SURGE = 18;        // сколько зомби спавнится при открытии двери
+const WAVES_TO_WIN = 10;
+const INTERMISSION_TIME = 2.5;
+const MECH_DOOR_SURGE = 18;
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 canvas.width = GAME_W;
@@ -126,7 +231,8 @@ ctx.imageSmoothingEnabled = false;
 let settings = {
   stickSize: 1, deadZone: 0.15, stickOpacity: 0.6, stickPos: 'floating',
   autoFire: true, aimAssist: 8, vibration: true,
-  volume: 0.7, sfxVolume: 0.7, musicVolume: 0.5
+  volume: 0.7, sfxVolume: 0.7, musicVolume: 0.5,
+  difficulty: 'normal'
 };
 let settingsReturnState = 'menu';
 try {
@@ -135,8 +241,43 @@ try {
   if (saved.volume !== undefined && saved.sfxVolume === undefined) settings.sfxVolume = saved.volume;
   if (settings.sfxVolume === undefined) settings.sfxVolume = 0.7;
   if (settings.musicVolume === undefined) settings.musicVolume = 0.5;
+  if (!settings.difficulty) settings.difficulty = 'normal';
 } catch(e) {}
 function saveSettings() { try { localStorage.setItem('pb_settings', JSON.stringify(settings)); } catch(e) {} }
+
+// --- РЕКОРДЫ ---
+function loadRecords() {
+  try { return JSON.parse(localStorage.getItem('pb_records') || '{}'); } catch(e) { return {}; }
+}
+function saveRecords(r) { try { localStorage.setItem('pb_records', JSON.stringify(r)); } catch(e) {} }
+function updateRecords(stats) {
+  const r = loadRecords();
+  r.maxWave = Math.max(r.maxWave || 0, stats.wave);
+  r.maxKills = Math.max(r.maxKills || 0, stats.kills);
+  r.maxTime = Math.max(r.maxTime || 0, stats.time);
+  if (stats.won) r.won = true;
+  saveRecords(r);
+  renderRecords();
+}
+function renderRecords() {
+  const r = loadRecords();
+  const box = document.getElementById('recordsBox');
+  if (!r.maxWave && !r.maxKills && !r.maxTime) { box.textContent = ''; return; }
+  const parts = [];
+  if (r.maxWave) parts.push('РЕКОРД ВОЛН: ' + r.maxWave);
+  if (r.maxKills) parts.push('КИЛЛОВ: ' + r.maxKills);
+  if (r.won) parts.push('ПОБЕДА: ДА');
+  box.innerHTML = parts.join(' · ');
+}
+renderRecords();
+
+// --- DIFFICULTY ---
+const DIFFICULTY = {
+  easy:   { hpMul: 0.7, dmgMul: 0.7, speedMul: 1.0, label: 'ЛЁГКАЯ' },
+  normal: { hpMul: 1.0, dmgMul: 1.0, speedMul: 1.0, label: 'НОРМАЛЬНАЯ' },
+  hard:   { hpMul: 1.4, dmgMul: 1.4, speedMul: 1.15, label: 'ХАРДКОР' }
+};
+function getDiff() { return DIFFICULTY[settings.difficulty] || DIFFICULTY.normal; }
 
 // --- AUDIO ---
 let audioCtx = null;
@@ -185,9 +326,104 @@ const sfx = {
   doorOpen: () => { playTone(120, 0.5, 'sawtooth', 0.35, 60); playNoise(0.4, 0.3, 500); },
   doorLocked: () => { playTone(90, 0.15, 'square', 0.25, 60); },
   empty: () => { playTone(200, 0.06, 'square', 0.3, 150); },
-  win: () => { playTone(400, 0.2, 'square', 0.3, 800); playTone(600, 0.3, 'square', 0.25, 1000); }
+  win: () => { playTone(400, 0.2, 'square', 0.3, 800); playTone(600, 0.3, 'square', 0.25, 1000); },
+  upgrade: () => { playTone(660, 0.1, 'triangle', 0.3, 990); },
+  gameover: () => { playTone(120, 0.8, 'sawtooth', 0.35, 30); playNoise(0.6, 0.3, 300); }
 };
 function vibrate(ms) { if (settings.vibration && navigator.vibrate) navigator.vibrate(ms); }
+
+// --- MUSIC (3 паттерна) ---
+let music = { running: false, pattern: 'calm', nextNoteTime: 0, step: 0, timerId: null, masterGain: null };
+function initMusic() {
+  if (!audioCtx) return;
+  if (!music.masterGain) {
+    music.masterGain = audioCtx.createGain();
+    music.masterGain.gain.value = settings.musicVolume;
+    music.masterGain.connect(audioCtx.destination);
+  }
+}
+function setMusicVolume(v) {
+  if (music.masterGain) music.masterGain.gain.setTargetAtTime(v, audioCtx.currentTime, 0.1);
+}
+function startMusic(pattern) {
+  if (!audioCtx) return;
+  initMusic();
+  if (music.running) { setMusicPattern(pattern); return; }
+  music.running = true;
+  music.pattern = pattern;
+  music.step = 0;
+  music.nextNoteTime = audioCtx.currentTime + 0.05;
+  music.timerId = setInterval(musicTick, 60);
+}
+function stopMusic() {
+  music.running = false;
+  if (music.timerId) { clearInterval(music.timerId); music.timerId = null; }
+}
+function setMusicPattern(p) {
+  if (music.pattern === p) return;
+  music.pattern = p;
+  music.step = 0;
+}
+const MUSIC_PATTERNS = {
+  calm:      { bpm: 70,  kickEvery: 4, hatEvery: 2, bassNotes: [55, 55, 49, 49], bassLen: 0.5,  melodyChance: 0.1 },
+  tense:     { bpm: 110, kickEvery: 2, hatEvery: 1, bassNotes: [55, 55, 58, 49], bassLen: 0.3,  melodyChance: 0.2 },
+  final:     { bpm: 140, kickEvery: 1, hatEvery: 1, bassNotes: [55, 58, 62, 49], bassLen: 0.22, melodyChance: 0.35 }
+};
+function musicTick() {
+  if (!music.running || !audioCtx) return;
+  const pat = MUSIC_PATTERNS[music.pattern];
+  const spb = 60 / pat.bpm / 2;
+  while (music.nextNoteTime < audioCtx.currentTime + 0.2) {
+    const t = music.nextNoteTime;
+    const step = music.step;
+    // бас
+    if (step % 2 === 0) {
+      const osc = audioCtx.createOscillator(); const g = audioCtx.createGain();
+      osc.type = 'sawtooth'; osc.frequency.value = pat.bassNotes[(step >> 1) % pat.bassNotes.length];
+      g.gain.setValueAtTime(0.0, t);
+      g.gain.linearRampToValueAtTime(0.12, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t + pat.bassLen);
+      osc.connect(g); g.connect(music.masterGain);
+      osc.start(t); osc.stop(t + pat.bassLen + 0.05);
+    }
+    // кик
+    if (step % pat.kickEvery === 0) {
+      const osc = audioCtx.createOscillator(); const g = audioCtx.createGain();
+      osc.type = 'sine'; osc.frequency.setValueAtTime(120, t);
+      osc.frequency.exponentialRampToValueAtTime(40, t + 0.12);
+      g.gain.setValueAtTime(0.25, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+      osc.connect(g); g.connect(music.masterGain);
+      osc.start(t); osc.stop(t + 0.16);
+    }
+    // хэт
+    if (step % pat.hatEvery === 0) {
+      const size = Math.floor(audioCtx.sampleRate * 0.03);
+      const buffer = audioCtx.createBuffer(1, size, audioCtx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < size; i++) data[i] = (Math.random() * 2 - 1) * (1 - i/size);
+      const src = audioCtx.createBufferSource(); src.buffer = buffer;
+      const f = audioCtx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 6000;
+      const g = audioCtx.createGain(); g.gain.value = 0.04;
+      src.connect(f); f.connect(g); g.connect(music.masterGain);
+      src.start(t);
+    }
+    // редкая мелодия
+    if (Math.random() < pat.melodyChance && step % 4 === 0) {
+      const osc = audioCtx.createOscillator(); const g = audioCtx.createGain();
+      osc.type = 'triangle';
+      const scale = [220, 233, 262, 294, 311];
+      osc.frequency.value = scale[Math.floor(Math.random() * scale.length)];
+      g.gain.setValueAtTime(0.0, t);
+      g.gain.linearRampToValueAtTime(0.06, t + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
+      osc.connect(g); g.connect(music.masterGain);
+      osc.start(t); osc.stop(t + 0.65);
+    }
+    music.nextNoteTime += spb;
+    music.step = (music.step + 1) % 32;
+  }
+}
 
 // --- INPUT ---
 const input = { move: {x:0,y:0}, aim: {x:0,y:0}, firing: false, manualFire: false };
@@ -293,6 +529,7 @@ let wave = 1;
 let kills = 0;
 let waveState = 'spawning';
 let intermissionTimer = 0;
+let runTime = 0;
 
 // --- ZONES ---
 const ZONE_CHURCH = 0, ZONE_STREET = 1;
@@ -501,7 +738,6 @@ function greedyStep(zone, ex, ey, px, py) {
 function aabb(a, b) {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
-
 function resolveEntityWalls(ent, walls) {
   for (let iter = 0; iter < 3; iter++) {
     let moved = false;
@@ -523,7 +759,6 @@ function resolveEntityWalls(ent, walls) {
     if (!moved) break;
   }
 }
-
 function clampToZone(ent, zone) {
   ent.x = Math.max(ent.w/2, Math.min(zone.w - ent.w/2, ent.x));
   ent.y = Math.max(ent.h/2, Math.min(zone.h - ent.h/2, ent.y));
@@ -544,8 +779,8 @@ const MECHANICS_REQUIRED = 5;
 let zombieKillsSinceMech = 0;
 let doorOpenMsgTimer = 0;
 
-// тосты (всплывающие сообщения)
-const toasts = []; // { text, color, life, maxLife }
+// тосты
+const toasts = [];
 function showToast(text, color) {
   toasts.push({ text, color: color || '#fc6', life: 1.8, maxLife: 1.8 });
   if (toasts.length > 4) toasts.shift();
@@ -563,6 +798,28 @@ let fireCooldown = 0;
 let state = 'menu';
 let gameWon = false;
 
+// --- UPGRADES ---
+const UPGRADE_POOL = [
+  { id: 'dmg',    title: '+15% УРОН',        desc: 'Все пули бьют сильнее', apply: () => { player.dmgMul = (player.dmgMul || 1) * 1.15; } },
+  { id: 'rate',   title: '+15% СКОРОСТРЕЛ',  desc: 'Быстрее жмёшь — быстрее льётся свинец', apply: () => { player.rateMul = (player.rateMul || 1) * 0.85; } },
+  { id: 'hp',     title: '+20 МАКС HP',      desc: 'И лечит на 20', apply: () => { player.maxHp += 20; player.hp = Math.min(player.maxHp, player.hp + 20); } },
+  { id: 'speed',  title: '+10% СКОРОСТЬ',    desc: 'Убегать станет проще', apply: () => { player.speed *= 1.1; } },
+  { id: 'ammo',   title: 'ПАТРОНЫ',          desc: '+10 к дробовику, +40 к винтовке', apply: () => { weapons[1].ammo = Math.min(weapons[1].maxAmmo, weapons[1].ammo + 10); weapons[2].ammo = Math.min(weapons[2].maxAmmo, weapons[2].ammo + 40); } }
+];
+let upgradeChoices = [];
+let upgradePending = false;
+
+function rollUpgrades() {
+  const pool = UPGRADE_POOL.slice();
+  const picked = [];
+  for (let i = 0; i < 3 && pool.length; i++) {
+    const idx = Math.floor(Math.random() * pool.length);
+    picked.push(pool.splice(idx, 1)[0]);
+  }
+  return picked;
+}
+
+// --- OBJ ---
 function getObjectiveText() {
   if (currentZone === ZONE_CHURCH) {
     if (mechanicsCollected < MECHANICS_REQUIRED) return 'ЦЕЛЬ: УБЕЙ ВСЕХ ТВАРЕЙ И СОБЕРИ МЕХАНИЗМЫ (' + mechanicsCollected + '/' + MECHANICS_REQUIRED + ')';
@@ -573,11 +830,12 @@ function getObjectiveText() {
 
 // --- ENEMY ---
 function spawnEnemy(type, x, y, waveHpMul, waveSpeedMul) {
+  const diff = getDiff();
   const base = { x, y, hitFlash: 0, dir: 0, damaged: false, path: null, pathIdx: 1, pathTimer: 0, stuckTimer: 0, lastX: x, lastY: y };
   if (type === 'walker') {
-    Object.assign(base, { type: 'walker', w: 14, h: 14, hp: 30*waveHpMul, maxHp: 30*waveHpMul, speed: 25*waveSpeedMul, damage: 10, color: '#3a5' });
+    Object.assign(base, { type: 'walker', w: 14, h: 14, hp: 30*waveHpMul*diff.hpMul, maxHp: 30*waveHpMul*diff.hpMul, speed: 25*waveSpeedMul*diff.speedMul, damage: 10*diff.dmgMul, color: '#3a5' });
   } else if (type === 'runner') {
-    Object.assign(base, { type: 'runner', w: 12, h: 12, hp: 15*waveHpMul, maxHp: 15*waveHpMul, speed: 55*waveSpeedMul, damage: 8, color: '#b88' });
+    Object.assign(base, { type: 'runner', w: 12, h: 12, hp: 15*waveHpMul*diff.hpMul, maxHp: 15*waveHpMul*diff.hpMul, speed: 55*waveSpeedMul*diff.speedMul, damage: 8*diff.dmgMul, color: '#b88' });
   }
   enemies.push(base);
 }
@@ -613,16 +871,22 @@ function startWave() {
   }
   waveState = 'clearing';
   sfx.growl();
+  // музыка по волне
+  if (currentZone === ZONE_STREET) {
+    if (wave >= 8) setMusicPattern('final');
+    else setMusicPattern('tense');
+  } else {
+    if (wave >= 3) setMusicPattern('tense');
+    else setMusicPattern('calm');
+  }
 }
 function nextWave() {
   wave++;
   if (currentZone === ZONE_STREET && wave > WAVES_TO_WIN) {
-    // ПОБЕДА
     gameWon = true;
-    state = 'menu';
-    document.getElementById('overlay').classList.remove('hidden');
-    sfx.win();
-    resetRun();
+    state = 'victory';
+    stopMusic();
+    showVictory();
     return;
   }
   startWave();
@@ -649,14 +913,12 @@ function applyPickup(p) {
   if (p.type === 'shotgunAmmo') {
     const before = weapons[1].ammo;
     weapons[1].ammo = Math.min(weapons[1].maxAmmo, weapons[1].ammo + 5);
-    const gained = weapons[1].ammo - before;
-    showToast('+' + gained + ' ПАТРОНОВ ДРОБОВИКА', '#f80');
+    showToast('+' + (weapons[1].ammo - before) + ' ПАТРОНОВ ДРОБОВИКА', '#f80');
     sfx.pickup();
   } else if (p.type === 'rifleAmmo') {
     const before = weapons[2].ammo;
     weapons[2].ammo = Math.min(weapons[2].maxAmmo, weapons[2].ammo + 30);
-    const gained = weapons[2].ammo - before;
-    showToast('+' + gained + ' ПАТРОНОВ ВИНТОВКИ', '#8cf');
+    showToast('+' + (weapons[2].ammo - before) + ' ПАТРОНОВ ВИНТОВКИ', '#8cf');
     sfx.pickup();
   } else if (p.type === 'health') {
     player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.35);
@@ -671,7 +933,6 @@ function applyPickup(p) {
       buildGrid(getZone());
       sfx.doorOpen();
       doorOpenMsgTimer = 3.0;
-      // Наплыв зомби в центре карты
       const zone = getZone();
       for (let i = 0; i < MECH_DOOR_SURGE; i++) {
         const angle = Math.random() * Math.PI * 2;
@@ -711,6 +972,7 @@ function loop(now) {
 }
 
 function update(dt) {
+  runTime += dt;
   updateInput();
   const zone = getZone();
 
@@ -764,23 +1026,25 @@ function update(dt) {
   if (input.firing && fireCooldown <= 0 && (wpn.ammo > 0 || wpn.ammo === Infinity)) {
     fireWeapon(wpn);
   } else if (input.firing && fireCooldown <= 0 && wpn.ammo === 0) {
-    // пусто — щелчок
-    if (fireCooldown <= 0) { sfx.empty(); fireCooldown = 0.3; }
+    sfx.empty(); fireCooldown = 0.3;
   }
 
-  // Проверка «патроны закончились» (переход >0 → 0)
   if (prevShotgunAmmo > 0 && weapons[1].ammo === 0) showToast('ПАТРОНЫ ДРОБОВИКА ЗАКОНЧИЛИСЬ', '#f66');
   if (prevRifleAmmo > 0 && weapons[2].ammo === 0) showToast('ПАТРОНЫ ВИНТОВКИ ЗАКОНЧИЛИСЬ', '#f66');
   prevShotgunAmmo = weapons[1].ammo;
   prevRifleAmmo = weapons[2].ammo;
 
   // Волны
-  if (waveState === 'intermission') {
-    intermissionTimer -= dt;
-    if (intermissionTimer <= 0) { waveState = 'spawning'; nextWave(); }
-  } else if (waveState === 'clearing' && enemies.length === 0) {
-    waveState = 'intermission';
-    intermissionTimer = INTERMISSION_TIME;
+  if (!upgradePending) {
+    if (waveState === 'intermission') {
+      intermissionTimer -= dt;
+      if (intermissionTimer <= 0) { waveState = 'spawning'; nextWave(); }
+    } else if (waveState === 'clearing' && enemies.length === 0) {
+      waveState = 'intermission';
+      intermissionTimer = INTERMISSION_TIME;
+      // апгрейд после волны
+      openUpgrade();
+    }
   }
 
   // Пули
@@ -817,9 +1081,7 @@ function update(dt) {
     else e.stuckTimer = 0;
     e.lastX = e.x; e.lastY = e.y;
     if (e.stuckTimer > 0.5) {
-      e.path = null;
-      e.pathTimer = 0;
-      e.stuckTimer = 0;
+      e.path = null; e.pathTimer = 0; e.stuckTimer = 0;
     }
 
     e.pathTimer -= dt;
@@ -831,17 +1093,12 @@ function update(dt) {
         let last = path[0];
         for (let k = 1; k < path.length; k++) {
           const cell = path[k];
-          if (!lineClear(zone, last.c, last.r, cell.c, cell.r)) {
-            simplified.push(last);
-          }
+          if (!lineClear(zone, last.c, last.r, cell.c, cell.r)) simplified.push(last);
           last = cell;
         }
         simplified.push(path[path.length-1]);
-        e.path = simplified;
-        e.pathIdx = 1;
-      } else {
-        e.path = null;
-      }
+        e.path = simplified; e.pathIdx = 1;
+      } else e.path = null;
     }
 
     let targetX = null, targetY = null;
@@ -855,9 +1112,8 @@ function update(dt) {
     } else {
       const pc = Math.floor(player.x/CELL), pr = Math.floor(player.y/CELL);
       const ec = Math.floor(e.x/CELL), er = Math.floor(e.y/CELL);
-      if (lineClear(zone, ec, er, pc, pr)) {
-        targetX = player.x; targetY = player.y;
-      } else {
+      if (lineClear(zone, ec, er, pc, pr)) { targetX = player.x; targetY = player.y; }
+      else {
         const step = greedyStep(zone, e.x, e.y, player.x, player.y);
         if (step) { targetX = step.x; targetY = step.y; }
         else { targetX = e.x; targetY = e.y; }
@@ -935,14 +1191,19 @@ function update(dt) {
   }
 
   if (player.hp <= 0) {
-    state = 'menu';
-    document.getElementById('overlay').classList.remove('hidden');
-    resetRun();
+    state = 'gameover';
+    stopMusic();
+    sfx.gameover();
+    showGameOver();
   }
 }
 
 function resetRun() {
   player.hp = player.maxHp;
+  player.maxHp = 100;
+  player.speed = 90;
+  player.dmgMul = 1;
+  player.rateMul = 1;
   currentZone = ZONE_CHURCH;
   const zone = getZone();
   buildGrid(zone);
@@ -955,10 +1216,13 @@ function resetRun() {
   hurtFlash = 0; cameraShake = 0; hurtSfxCd = 0; doorOpenMsgTimer = 0; doorLockedCd = 0;
   prevShotgunAmmo = 0; prevRifleAmmo = 0;
   gameWon = false;
+  upgradePending = false;
+  runTime = 0;
+  tutorialTimer = 30;
 }
 
 function fireWeapon(wpn) {
-  fireCooldown = wpn.fireRate;
+  fireCooldown = wpn.fireRate * (player.rateMul || 1);
   if (wpn.ammo !== Infinity) wpn.ammo--;
   let baseAng = player.dir;
 
@@ -980,9 +1244,10 @@ function fireWeapon(wpn) {
   }
 
   const cx = player.x, cy = player.y;
+  const dmg = wpn.damage * (player.dmgMul || 1);
   for (let p = 0; p < wpn.pellets; p++) {
     const ang = baseAng + (Math.random()-0.5) * wpn.spread * 2;
-    bullets.push({ x: cx + Math.cos(ang)*10, y: cy + Math.sin(ang)*10, vx: Math.cos(ang)*wpn.bulletSpeed, vy: Math.sin(ang)*wpn.bulletSpeed, life: 1.2, color: wpn.color, damage: wpn.damage });
+    bullets.push({ x: cx + Math.cos(ang)*10, y: cy + Math.sin(ang)*10, vx: Math.cos(ang)*wpn.bulletSpeed, vy: Math.sin(ang)*wpn.bulletSpeed, life: 1.2, color: wpn.color, damage: dmg });
   }
   if (activeSlot === 0) sfx.shootPistol();
   else if (activeSlot === 1) sfx.shootShotgun();
@@ -996,6 +1261,68 @@ function spawnParticles(x, y, count, color, speed) {
     const s = Math.random() * speed + speed*0.3;
     particles.push({ x, y, vx: Math.cos(a)*s, vy: Math.sin(a)*s, life: 0.3 + Math.random()*0.4, maxLife: 0.7, color, size: 1 + Math.random()*2 });
   }
+}
+
+// --- АПГРЕЙДЫ ---
+function openUpgrade() {
+  upgradeChoices = rollUpgrades();
+  upgradePending = true;
+  state = 'upgrade';
+  sfx.upgrade();
+}
+function pickUpgrade(idx) {
+  if (!upgradePending) return;
+  const u = upgradeChoices[idx];
+  if (u) { u.apply(); showToast(u.title, '#6f6'); }
+  upgradeChoices = [];
+  upgradePending = false;
+  state = 'playing';
+  lastTime = performance.now();
+}
+
+// --- ЭКРАНЫ ---
+const overlay = document.getElementById('overlay');
+const pauseOverlay = document.getElementById('pauseOverlay');
+const settingsPanel = document.getElementById('settingsPanel');
+const rotateHint = document.getElementById('rotateHint');
+const difficultyScreen = document.getElementById('difficultyScreen');
+const storyScreen = document.getElementById('storyScreen');
+const gameoverScreen = document.getElementById('gameoverScreen');
+const victoryScreen = document.getElementById('victoryScreen');
+
+function showGameOver() {
+  const t = Math.floor(runTime);
+  document.getElementById('goStats').innerHTML =
+    'ВОЛН: <b>' + wave + '</b><br>' +
+    'КИЛЛОВ: <b>' + kills + '</b><br>' +
+    'МЕХАНИЗМОВ: <b>' + mechanicsCollected + '/' + MECHANICS_REQUIRED + '</b><br>' +
+    'ВРЕМЯ: <b>' + Math.floor(t/60) + ':' + String(t%60).padStart(2,'0') + '</b><br>' +
+    'СЛОЖНОСТЬ: <b>' + getDiff().label + '</b>';
+  gameoverScreen.classList.add('show');
+  updateRecords({ wave, kills, time: runTime, won: false });
+}
+function showVictory() {
+  const t = Math.floor(runTime);
+  document.getElementById('vicStats').innerHTML =
+    'ВОЛН ПРОЙДЕНО: <b>' + WAVES_TO_WIN + '</b><br>' +
+    'КИЛЛОВ: <b>' + kills + '</b><br>' +
+    'ВРЕМЯ: <b>' + Math.floor(t/60) + ':' + String(t%60).padStart(2,'0') + '</b><br>' +
+    'СЛОЖНОСТЬ: <b>' + getDiff().label + '</b>';
+  victoryScreen.classList.add('show');
+  updateRecords({ wave: WAVES_TO_WIN, kills, time: runTime, won: true });
+}
+
+// --- TUTORIAL ---
+let tutorialTimer = 0;
+function drawTutorial() {
+  if (tutorialTimer <= 0) return;
+  const a = Math.min(1, tutorialTimer / 2);
+  ctx.globalAlpha = a * 0.9;
+  ctx.textAlign = 'center'; ctx.font = 'bold 9px monospace'; ctx.fillStyle = '#fc6';
+  ctx.fillText('ЛЕВЫЙ СТИК — ДВИЖЕНИЕ', GAME_W * 0.25, GAME_H - 70);
+  ctx.fillText('ПРАВЫЙ СТИК — ПРИЦЕЛ И ОГОНЬ', GAME_W * 0.75, GAME_H - 70);
+  ctx.fillText('ТАП ПО СЛОТАМ ВНИЗУ — СМЕНА ОРУЖИЯ', GAME_W/2, GAME_H - 56);
+  ctx.globalAlpha = 1;
 }
 
 // --- RENDER ---
@@ -1102,7 +1429,41 @@ function render() {
     ctx.fillStyle = grad; ctx.fillRect(0, 0, GAME_W, GAME_H);
   }
 
-  if (state === 'playing' || state === 'paused') drawHUD();
+  // Кровь на экране при низком HP
+  if (player.hp < player.maxHp * 0.3 && player.hp > 0) {
+    const pulse = 0.25 + Math.sin(performance.now() / 250) * 0.1;
+    const g2 = ctx.createRadialGradient(GAME_W/2, GAME_H/2, GAME_H*0.25, GAME_W/2, GAME_H/2, GAME_W*0.65);
+    g2.addColorStop(0, 'rgba(120,0,0,0)');
+    g2.addColorStop(1, 'rgba(120,0,0,' + pulse + ')');
+    ctx.fillStyle = g2; ctx.fillRect(0, 0, GAME_W, GAME_H);
+  }
+
+  // Стрелка к двери (если механизмы не собраны)
+  if (currentZone === ZONE_CHURCH && mechanicsCollected < MECHANICS_REQUIRED && getZone().door) {
+    const d = getZone().door;
+    const dx = (d.x + d.w/2) - player.x;
+    const dy = (d.y + d.h/2) - player.y;
+    const ang = Math.atan2(dy, dx);
+    const cx = GAME_W/2, cy = GAME_H/2;
+    const rad = Math.min(GAME_W, GAME_H) * 0.42;
+    const ax = cx + Math.cos(ang) * rad;
+    const ay = cy + Math.sin(ang) * rad;
+    const pulse = 0.6 + Math.sin(performance.now()/200) * 0.4;
+    ctx.save();
+    ctx.translate(ax, ay); ctx.rotate(ang);
+    ctx.globalAlpha = pulse;
+    ctx.fillStyle = '#fd0';
+    ctx.beginPath();
+    ctx.moveTo(6, 0); ctx.lineTo(-4, -5); ctx.lineTo(-4, 5); ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+
+  if (state === 'playing' || state === 'paused' || state === 'upgrade') drawHUD();
+
+  // Подсказки обучения
+  if (state === 'playing') drawTutorial();
 }
 
 function drawPlayer() {
@@ -1227,10 +1588,39 @@ function drawHUD() {
   }
 
   drawFireButton();
+
+  // Апгрейд-меню
+  if (upgradePending) {
+    ctx.fillStyle = 'rgba(0,0,0,0.8)'; ctx.fillRect(0, 0, GAME_W, GAME_H);
+    ctx.textAlign = 'center'; ctx.font = 'bold 14px monospace'; ctx.fillStyle = '#f33';
+    ctx.fillText('ВЫБЕРИ УЛУЧШЕНИЕ', GAME_W/2, 40);
+    const cardW = 130, cardH = 110, gap = 10;
+    const totalW = upgradeChoices.length * cardW + (upgradeChoices.length-1) * gap;
+    const startX = (GAME_W - totalW) / 2;
+    for (let i = 0; i < upgradeChoices.length; i++) {
+      const u = upgradeChoices[i];
+      const bx = startX + i*(cardW+gap), by = 70;
+      ctx.fillStyle = '#200'; ctx.fillRect(bx, by, cardW, cardH);
+      ctx.strokeStyle = '#f00'; ctx.lineWidth = 2; ctx.strokeRect(bx+1, by+1, cardW-2, cardH-2);
+      ctx.fillStyle = '#f66'; ctx.font = 'bold 11px monospace';
+      ctx.fillText(u.title, bx + cardW/2, by + 24);
+      ctx.fillStyle = '#c88'; ctx.font = '8px monospace';
+      const words = u.desc.split(' ');
+      let line = '';
+      let ly = by + 44;
+      for (const w of words) {
+        if ((line + ' ' + w).length > 20) { ctx.fillText(line, bx + cardW/2, ly); line = w; ly += 11; }
+        else line = line ? line + ' ' + w : w;
+      }
+      ctx.fillText(line, bx + cardW/2, ly);
+      ctx.fillStyle = '#fc6'; ctx.font = 'bold 9px monospace';
+      ctx.fillText('[ ' + (i+1) + ' ]', bx + cardW/2, by + cardH - 10);
+    }
+  }
 }
 
 function updateStickVisuals() {
-  if (state !== 'playing' && state !== 'paused') return;
+  if (state !== 'playing' && state !== 'paused' && state !== 'upgrade') return;
   if (!leftStick && !rightStick) return;
   const rect = getRect(); const sx = rect.width / GAME_W;
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1249,19 +1639,35 @@ function updateStickVisuals() {
   ctx.globalAlpha = 1; ctx.restore();
 }
 
-// --- UI ---
-const overlay = document.getElementById('overlay');
-const pauseOverlay = document.getElementById('pauseOverlay');
-const settingsPanel = document.getElementById('settingsPanel');
-const rotateHint = document.getElementById('rotateHint');
-
-document.getElementById('btnStart').addEventListener('click', () => {
-  initAudio(); sfx.menuClick(); overlay.classList.add('hidden');
+// --- START FLOW ---
+function startGame() {
+  initAudio(); overlay.classList.add('hidden');
+  difficultyScreen.classList.remove('show');
+  storyScreen.classList.remove('show');
+  gameoverScreen.classList.remove('show');
+  victoryScreen.classList.remove('show');
   state = 'playing'; lastTime = performance.now();
   resetRun();
   weapons[1].ammo = 0; weapons[2].ammo = 0;
+  startMusic('calm');
   startWave();
+  prevShotgunAmmo = weapons[1].ammo; prevRifleAmmo = weapons[2].ammo;
+}
+document.getElementById('btnStart').addEventListener('click', () => {
+  sfx.menuClick();
+  overlay.classList.add('hidden');
+  difficultyScreen.classList.add('show');
 });
+document.getElementById('btnDiffEasy').addEventListener('click', () => { sfx.menuClick(); settings.difficulty = 'easy'; saveSettings(); difficultyScreen.classList.remove('show'); storyScreen.classList.add('show'); });
+document.getElementById('btnDiffNormal').addEventListener('click', () => { sfx.menuClick(); settings.difficulty = 'normal'; saveSettings(); difficultyScreen.classList.remove('show'); storyScreen.classList.add('show'); });
+document.getElementById('btnDiffHard').addEventListener('click', () => { sfx.menuClick(); settings.difficulty = 'hard'; saveSettings(); difficultyScreen.classList.remove('show'); storyScreen.classList.add('show'); });
+document.getElementById('btnSkipStory').addEventListener('click', () => { sfx.menuClick(); startGame(); });
+
+document.getElementById('btnRetry').addEventListener('click', () => { sfx.menuClick(); gameoverScreen.classList.remove('show'); startGame(); });
+document.getElementById('btnGoMenu').addEventListener('click', () => { sfx.menuClick(); gameoverScreen.classList.remove('show'); overlay.classList.remove('hidden'); state = 'menu'; });
+document.getElementById('btnVicAgain').addEventListener('click', () => { sfx.menuClick(); victoryScreen.classList.remove('show'); startGame(); });
+document.getElementById('btnVicMenu').addEventListener('click', () => { sfx.menuClick(); victoryScreen.classList.remove('show'); overlay.classList.remove('hidden'); state = 'menu'; });
+
 document.getElementById('btnFullscreen').addEventListener('click', async () => {
   sfx.menuClick();
   try {
@@ -1296,16 +1702,33 @@ document.getElementById('setAutoFire').addEventListener('click', e => { settings
 document.getElementById('setAim').addEventListener('input', e => { settings.aimAssist = parseInt(e.target.value); document.getElementById('vAim').textContent = e.target.value+'°'; saveSettings(); });
 document.getElementById('setVibration').addEventListener('click', e => { settings.vibration = !settings.vibration; e.target.textContent = settings.vibration ? 'ON' : 'OFF'; e.target.classList.toggle('on', settings.vibration); saveSettings(); });
 document.getElementById('setSfxVolume').addEventListener('input', e => { settings.sfxVolume = parseInt(e.target.value)/100; document.getElementById('vSfxVolume').textContent = e.target.value+'%'; saveSettings(); });
-document.getElementById('setMusicVolume').addEventListener('input', e => { settings.musicVolume = parseInt(e.target.value)/100; document.getElementById('vMusicVolume').textContent = e.target.value+'%'; saveSettings(); });
+document.getElementById('setMusicVolume').addEventListener('input', e => { settings.musicVolume = parseInt(e.target.value)/100; document.getElementById('vMusicVolume').textContent = e.target.value+'%'; saveSettings(); setMusicVolume(settings.musicVolume); });
 
 function openPause() { if (state !== 'playing') return; state = 'paused'; pauseOverlay.classList.add('show'); leftStick = null; rightStick = null; input.move.x = input.move.y = 0; input.aim.x = input.aim.y = 0; input.firing = false; input.manualFire = false; fireButton.pressed = false; }
 function closePause() { pauseOverlay.classList.remove('show'); state = 'playing'; lastTime = performance.now(); }
 
 document.getElementById('btnResume').addEventListener('click', () => { sfx.menuClick(); closePause(); });
 document.getElementById('btnPauseSettings').addEventListener('click', () => { sfx.menuClick(); openSettings('paused'); });
-document.getElementById('btnToMenu').addEventListener('click', () => { sfx.menuClick(); pauseOverlay.classList.remove('show'); overlay.classList.remove('hidden'); state = 'menu'; leftStick = null; rightStick = null; });
+document.getElementById('btnToMenu').addEventListener('click', () => { sfx.menuClick(); pauseOverlay.classList.remove('show'); overlay.classList.remove('hidden'); state = 'menu'; leftStick = null; rightStick = null; stopMusic(); });
 
 canvas.addEventListener('touchstart', (e) => {
+  if (state === 'upgrade') {
+    const rect = getRect(); const t = e.changedTouches[0];
+    const sx = (t.clientX - rect.left) / rect.width * GAME_W, sy = (t.clientY - rect.top) / rect.height * GAME_H;
+    const cardW = 130, cardH = 110, gap = 10;
+    const totalW = upgradeChoices.length * cardW + (upgradeChoices.length-1) * gap;
+    const startX = (GAME_W - totalW) / 2;
+    for (let i = 0; i < upgradeChoices.length; i++) {
+      const bx = startX + i*(cardW+gap), by = 70;
+      if (sx >= bx && sx <= bx + cardW && sy >= by && sy <= by + cardH) {
+        pickUpgrade(i);
+        e.preventDefault(); e.stopPropagation();
+        return;
+      }
+    }
+    e.preventDefault(); e.stopPropagation();
+    return;
+  }
   if (state !== 'playing') return;
   const rect = getRect(); const t = e.changedTouches[0];
   const sx = (t.clientX - rect.left) / rect.width * GAME_W, sy = (t.clientY - rect.top) / rect.height * GAME_H;
@@ -1322,6 +1745,11 @@ canvas.addEventListener('touchstart', (e) => {
 
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { if (state === 'playing') openPause(); else if (state === 'paused') closePause(); }
+  if (state === 'upgrade') {
+    if (e.key === '1') pickUpgrade(0);
+    if (e.key === '2') pickUpgrade(1);
+    if (e.key === '3') pickUpgrade(2);
+  }
   if (state === 'playing') {
     if (e.key === '1') { activeSlot = 0; sfx.weaponSwitch(); }
     if (e.key === '2' && weapons[1].ammo > 0) { activeSlot = 1; sfx.weaponSwitch(); }
