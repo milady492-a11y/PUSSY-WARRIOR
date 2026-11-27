@@ -23,10 +23,11 @@
     position: fixed; inset: 0; display: flex; flex-direction: column;
     align-items: center; justify-content: center; z-index: 10;
     background: radial-gradient(circle at 50% 40%, #1a0000 0%, #000 80%);
+    overflow-y: auto; padding: 16px;
   }
   #overlay.hidden { display: none; }
   .title {
-    font-size: clamp(36px, 12vw, 80px); font-weight: bold;
+    font-size: clamp(28px, 10vw, 72px); font-weight: bold;
     color: #b00; letter-spacing: 6px; text-align: center;
     text-shadow: 0 0 20px #f00, 0 0 40px #900, 0 4px 0 #400;
     margin-bottom: 8px; animation: pulse 2s infinite;
@@ -35,12 +36,17 @@
     0%, 100% { text-shadow: 0 0 20px #f00, 0 0 40px #900, 0 4px 0 #400; }
     50% { text-shadow: 0 0 30px #f33, 0 0 60px #b00, 0 4px 0 #400; }
   }
-  .subtitle { font-size: clamp(11px, 3vw, 14px); color: #800; letter-spacing: 3px; margin-bottom: 40px; text-align: center; }
-  .devtip { font-size: clamp(10px, 2.6vw, 12px); color: #600; letter-spacing: 1px; margin-top: 24px; text-align: center; max-width: 320px; line-height: 1.5; }
+  .subtitle { font-size: clamp(11px, 3vw, 14px); color: #800; letter-spacing: 3px; margin-bottom: 24px; text-align: center; }
+  .devtip {
+    font-size: clamp(9px, 2.4vw, 12px); color: #700; letter-spacing: 0.5px;
+    margin-top: 16px; text-align: center;
+    max-width: min(90vw, 340px); line-height: 1.5;
+    padding: 8px; border: 1px dashed #400; background: rgba(30,0,0,0.4);
+  }
   .btn {
-    min-width: 220px; min-height: 56px; padding: 14px 32px;
-    font-size: clamp(16px, 4vw, 20px); font-weight: bold; letter-spacing: 3px; cursor: pointer;
-    background: #1a0000; color: #c00; border: 2px solid #600; margin: 8px; transition: all 0.1s;
+    min-width: 200px; min-height: 52px; padding: 12px 28px;
+    font-size: clamp(15px, 3.6vw, 19px); font-weight: bold; letter-spacing: 3px; cursor: pointer;
+    background: #1a0000; color: #c00; border: 2px solid #600; margin: 6px; transition: all 0.1s;
   }
   .btn:active { background: #400; color: #f44; border-color: #f00; transform: scale(0.97); }
   #settingsPanel {
@@ -293,35 +299,29 @@ const zones = [
   (function buildChurch() {
     const w = 960, h = 540;
     const walls = [];
-    // верхняя стена с проёмом под дверь (460..500)
     walls.push(W(0, 0, 460, 16, 'wall'));
     walls.push(W(500, 0, w-500, 16, 'wall'));
     walls.push(W(0, h-16, w, 16, 'wall'));
     walls.push(W(0, 0, 16, h, 'wall'));
     walls.push(W(w-16, 0, 16, h, 'wall'));
 
-    // Алтарь
     walls.push(W(320, 16, 16, 108, 'wall'));
     walls.push(W(624, 16, 16, 108, 'wall'));
     walls.push(W(320, 124, 100, 16, 'wall'));
     walls.push(W(540, 124, 100, 16, 'wall'));
-    // Коридор к двери
     walls.push(W(440, 16, 20, 108, 'wall'));
     walls.push(W(500, 16, 20, 108, 'wall'));
 
-    // Колонны
     for (let i = 0; i < 4; i++) {
       const cy = 180 + i * 70;
       walls.push(W(200, cy, 16, 16, 'column'));
       walls.push(W(744, cy, 16, 16, 'column'));
     }
-    // Лавки
     for (let i = 0; i < 4; i++) {
       const cy = 170 + i * 70;
       walls.push(W(260, cy, 120, 12, 'bench'));
       walls.push(W(580, cy, 120, 12, 'bench'));
     }
-    // Приделы
     walls.push(W(120, 160, 12, 260, 'wall'));
     walls.push(W(828, 160, 12, 260, 'wall'));
 
@@ -407,11 +407,10 @@ function findPath(zone, sx, sy, tx, ty) {
   if (sc < 0 || sr < 0 || sc >= g.cols || sr >= g.rows) return null;
   if (tc < 0 || tr < 0 || tc >= g.cols || tr >= g.rows) return null;
   if (g.data[sr*g.cols + sc] === 1) return null;
-  // если цель в стене — ищем ближайшую свободную клетку
   if (g.data[tr*g.cols + tc] === 1) {
     let bestC = tc, bestR = tr, bestD = Infinity;
-    for (let rr = Math.max(0, tr-3); rr <= Math.min(g.rows-1, tr+3); rr++) {
-      for (let cc = Math.max(0, tc-3); cc <= Math.min(g.cols-1, tc+3); cc++) {
+    for (let rr = Math.max(0, tr-4); rr <= Math.min(g.rows-1, tr+4); rr++) {
+      for (let cc = Math.max(0, tc-4); cc <= Math.min(g.cols-1, tc+4); cc++) {
         if (g.data[rr*g.cols + cc] === 0) {
           const d = Math.abs(cc-tc) + Math.abs(rr-tr);
           if (d < bestD) { bestD = d; bestC = cc; bestR = rr; }
@@ -427,7 +426,7 @@ function findPath(zone, sx, sy, tx, ty) {
   const heuristic = (c, r) => Math.abs(c - tc) + Math.abs(r - tr);
   const dirs = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
   let iter = 0;
-  while (open.length && iter++ < 2000) {
+  while (open.length && iter++ < 3000) {
     let bestIdx = 0;
     for (let i = 1; i < open.length; i++) if (open[i].f < open[bestIdx].f) bestIdx = i;
     const cur = open.splice(bestIdx, 1)[0];
@@ -457,7 +456,6 @@ function findPath(zone, sx, sy, tx, ty) {
   return null;
 }
 
-// проверка прямой видимости по сетке (Bresenham)
 function lineClear(zone, c0, r0, c1, r1) {
   const g = zone.grid;
   const dx = Math.abs(c1 - c0), dy = Math.abs(r1 - r0);
@@ -474,6 +472,25 @@ function lineClear(zone, c0, r0, c1, r1) {
     if (e2 < dx) { err += dx; r += sy; }
   }
   return false;
+}
+
+// «жадный» шаг к игроку по соседним проходимым клеткам — фолбэк, если A* не нашёл путь
+function greedyStep(zone, ex, ey, px, py) {
+  const g = zone.grid;
+  const ec = Math.floor(ex / CELL), er = Math.floor(ey / CELL);
+  let bestC = ec, bestR = er, bestD = Infinity;
+  for (const [dc, dr] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]) {
+    const nc = ec + dc, nr = er + dr;
+    if (nc < 0 || nr < 0 || nc >= g.cols || nr >= g.rows) continue;
+    if (g.data[nr*g.cols + nc] === 1) continue;
+    if (dc !== 0 && dr !== 0) {
+      if (g.data[er*g.cols + nc] === 1 || g.data[nr*g.cols + ec] === 1) continue;
+    }
+    const d = Math.hypot(nc*CELL + CELL/2 - px, nr*CELL + CELL/2 - py);
+    if (d < bestD) { bestD = d; bestC = nc; bestR = nr; }
+  }
+  if (bestC === ec && bestR === er) return null;
+  return { x: bestC*CELL + CELL/2, y: bestR*CELL + CELL/2 };
 }
 
 // --- COLLISIONS ---
@@ -533,9 +550,18 @@ let fireCooldown = 0;
 
 let state = 'menu';
 
+// --- ЦЕЛИ ---
+function getObjectiveText() {
+  if (currentZone === ZONE_CHURCH) {
+    if (mechanicsCollected < MECHANICS_REQUIRED) return 'ЦЕЛЬ: УБЕЙ ВСЕХ ТВАРЕЙ И СОБЕРИ МЕХАНИЗМЫ (' + mechanicsCollected + '/' + MECHANICS_REQUIRED + ')';
+    return 'ЦЕЛЬ: ДОБЕРИСЬ ДО ДВЕРИ';
+  }
+  return 'ЦЕЛЬ: ВЫЖИВИ ИЛИ СДОХНИ КАК ОДНА ИЗ ЭТИХ ТВАРЕЙ';
+}
+
 // --- ENEMY ---
 function spawnEnemy(type, x, y, waveHpMul, waveSpeedMul) {
-  const base = { x, y, hitFlash: 0, dir: 0, damaged: false, path: null, pathIdx: 1, pathTimer: 0 };
+  const base = { x, y, hitFlash: 0, dir: 0, damaged: false, path: null, pathIdx: 1, pathTimer: 0, stuckTimer: 0, lastX: x, lastY: y };
   if (type === 'walker') {
     Object.assign(base, { type: 'walker', w: 14, h: 14, hp: 30*waveHpMul, maxHp: 30*waveHpMul, speed: 25*waveSpeedMul, damage: 10, color: '#3a5' });
   } else if (type === 'runner') {
@@ -730,11 +756,23 @@ function update(dt) {
     const e = enemies[i];
     if (e.hitFlash > 0) e.hitFlash -= dt;
 
+    // антизастревание: если почти не двигался — пересчёт пути
+    const movedDist = Math.hypot(e.x - e.lastX, e.y - e.lastY);
+    if (movedDist < 0.3) e.stuckTimer += dt;
+    else e.stuckTimer = 0;
+    e.lastX = e.x; e.lastY = e.y;
+    if (e.stuckTimer > 0.5) {
+      e.path = null;
+      e.pathTimer = 0;
+      e.stuckTimer = 0;
+    }
+
     e.pathTimer -= dt;
     if (e.pathTimer <= 0 || !e.path || e.path.length === 0) {
       e.pathTimer = 0.6;
       const path = findPath(zone, e.x, e.y, player.x, player.y);
       if (path && path.length > 1) {
+        // сглаживание
         const simplified = [path[0]];
         let last = path[0];
         for (let k = 1; k < path.length; k++) {
@@ -761,12 +799,15 @@ function update(dt) {
         if (e.pathIdx >= e.path.length) e.path = null;
       }
     } else {
+      // нет пути: прямая видимость или жадный шаг
       const pc = Math.floor(player.x/CELL), pr = Math.floor(player.y/CELL);
       const ec = Math.floor(e.x/CELL), er = Math.floor(e.y/CELL);
       if (lineClear(zone, ec, er, pc, pr)) {
         targetX = player.x; targetY = player.y;
       } else {
-        targetX = e.x; targetY = e.y;
+        const step = greedyStep(zone, e.x, e.y, player.x, player.y);
+        if (step) { targetX = step.x; targetY = step.y; }
+        else { targetX = e.x; targetY = e.y; }
       }
     }
     if (targetX !== null) {
@@ -1074,9 +1115,13 @@ function drawHUD() {
   const enemiesLeftTxt = waveState === 'clearing' ? ('врагов: ' + enemies.length) : (waveState === 'intermission' ? ('следующая через ' + Math.ceil(intermissionTimer) + '...') : '');
   ctx.fillText(enemiesLeftTxt + '   киллов: ' + kills, GAME_W/2, 26);
 
+  // Цель
+  ctx.font = 'bold 8px monospace'; ctx.fillStyle = '#fc6'; ctx.textAlign = 'left';
+  ctx.fillText(getObjectiveText(), 8, 40);
+
   if (currentZone === ZONE_CHURCH) {
     ctx.font = 'bold 9px monospace'; ctx.fillStyle = '#fd0'; ctx.textAlign = 'left';
-    ctx.fillText('МЕХАНИЗМЫ ' + mechanicsCollected + '/' + MECHANICS_REQUIRED, 8, 40);
+    ctx.fillText('МЕХАНИЗМЫ ' + mechanicsCollected + '/' + MECHANICS_REQUIRED, 8, 52);
   }
 
   ctx.fillStyle = 'rgba(20,0,0,0.7)'; ctx.fillRect(34, 4, 100, 24);
