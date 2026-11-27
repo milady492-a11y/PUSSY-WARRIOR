@@ -512,14 +512,13 @@ function musicTick() {
   }
 }
 
-// --- INPUT ---
 const input = { move: {x:0,y:0}, aim: {x:0,y:0}, firing: false, manualFire: false };
 const stickSizeMap = [70, 100, 130];
 let leftStick = null, rightStick = null;
 let fireButton = { x: GAME_W - 30, y: GAME_H - 30, r: 16, pressed: false };
 let punchButton = { x: GAME_W - 30, y: GAME_H - 76, r: 14, pressed: false };
 let grenadeButton = { x: GAME_W - 30, y: GAME_H - 122, r: 14, pressed: false };
-let dashButton = { x: GAME_W - 76, y: GAME_H - 30, r: 14, pressed: false };
+let dashButton = { x: 30, y: GAME_H - 30, r: 14, pressed: false };
 function getRect() { return canvas.getBoundingClientRect(); }
 
 function touchStart(e) {
@@ -879,7 +878,7 @@ function clampToZone(ent, zone) {
   ent.y = Math.max(ent.h/2, Math.min(zone.h - ent.h/2, ent.y));
 }
 
-const player = { x: 480, y: 470, w: 14, h: 16, speed: 90, hp: 100, maxHp: 100, dir: 1, moving: false, walkPhase: 0, stepTimer: 0, dmgMul: 1, rateMul: 1, critChance: 0.15, critMul: 2.0, invuln: 0, dashCd: 0, dashTimer: 0, dashDir: 0 };
+const player = { x: 480, y: 470, w: 14, h: 16, speed: 90, hp: 100, maxHp: 100, dir: 1, moving: false, walkPhase: 0, stepTimer: 0, dmgMul: 1, rateMul: 1, critChance: 0.15, critMul: 2.0, invuln: 0, dashCd: 0, dashTimer: 0, dashDir: 0, hasCross: false };
 const camera = { x: 0, y: 0 };
 const particles = [];
 const bloodPuddles = [];
@@ -930,13 +929,19 @@ const UPGRADE_POOL = [
   { id: 'speed',  title: '+10% СКОРОСТЬ',    desc: 'Убегать станет проще', apply: () => { player.speed *= 1.1; } },
   { id: 'ammo',   title: 'ПАТРОНЫ',          desc: '+10 к дробовику, +40 к винтовке', apply: () => { weapons[1].ammo = Math.min(weapons[1].maxAmmo, weapons[1].ammo + 10); weapons[2].ammo = Math.min(weapons[2].maxAmmo, weapons[2].ammo + 40); } },
   { id: 'crit',   title: '+10% КРИТ ШАНС',   desc: 'Пули чаще бьют в уязвимое', apply: () => { player.critChance = Math.min(0.6, player.critChance + 0.1); } },
-  { id: 'critmul',title: '+0.5 КРИТ МНОЖИТЕЛЬ', desc: 'Криты бьют ещё больнее', apply: () => { player.critMul += 0.5; } }
+  { id: 'critmul',title: '+0.5 КРИТ МНОЖИТЕЛЬ', desc: 'Криты бьют ещё больнее', apply: () => { player.critMul += 0.5; } },
+  { id: 'cross',  title: 'СВЯТОЙ КРЕСТ', desc: 'Кулак становится крестом: +40 урона', apply: () => { player.hasCross = true; } }
 ];
 let upgradeChoices = [];
 let upgradePending = false;
 
 function rollUpgrades() {
   const pool = UPGRADE_POOL.slice();
+  // если крест уже есть — убираем его из пула
+  if (player.hasCross) {
+    const idx = pool.findIndex(u => u.id === 'cross');
+    if (idx >= 0) pool.splice(idx, 1);
+  }
   const picked = [];
   for (let i = 0; i < 3 && pool.length; i++) {
     const idx = Math.floor(Math.random() * pool.length);
@@ -1025,7 +1030,6 @@ function startWave() {
     setMusicPattern('final');
     return;
   }
-  // мини-босс «пердун» на 5-й волне
   if (wave === 5 && !miniBossSpawned[currentZone]) {
     miniBossSpawned[currentZone] = true;
     const p = validSpawnPoint(zone);
@@ -1049,7 +1053,6 @@ function startWave() {
     else if (r < 0.9) type = 'runner';
     spawnEnemy(type, p.x, p.y, hpMul, speedMul);
   }
-  // стаи ползунов
   if (wave >= 4 && Math.random() < 0.4) {
     const p = validSpawnPoint(zone);
     for (let k = 0; k < 5; k++) {
@@ -1157,14 +1160,16 @@ function transitionToZone(zoneId) {
   startWave();
 }
 
-// --- БОЙ ---
 function tryPunch() {
   if (state !== 'playing') return;
   if (punchCooldown > 0) return;
-  punchCooldown = 0.7;
-  sfx.crossPunch(); vibrate(15);
+  const cross = !!player.hasCross;
+  punchCooldown = cross ? 0.7 : 0.5;
+  if (cross) sfx.crossPunch(); else sfx.punch();
+  vibrate(15);
   const cx = player.x, cy = player.y;
-  const range = 28, arc = Math.PI * 0.7;
+  const range = cross ? 28 : 26;
+  const arc = cross ? Math.PI * 0.7 : Math.PI * 0.6;
   for (let i = enemies.length - 1; i >= 0; i--) {
     const e = enemies[i];
     const dx = e.x - cx, dy = e.y - cy;
@@ -1173,10 +1178,10 @@ function tryPunch() {
     let ang = Math.atan2(dy, dx);
     let diff = Math.abs(((ang - player.dir + Math.PI*3) % (Math.PI*2)) - Math.PI);
     if (diff > arc) continue;
-    const dmg = 40 * (player.dmgMul || 1); // крест больнее
+    const dmg = (cross ? 40 : 25) * (player.dmgMul || 1);
     e.hp -= dmg;
     e.hitFlash = 0.1; e.damaged = true;
-    spawnParticles(e.x, e.y, 8, '#fff', 70);
+    spawnParticles(e.x, e.y, cross ? 8 : 6, cross ? '#fff' : '#f00', 70);
     hitMarkers.push({ x: e.x, y: e.y, life: 0.1, maxLife: 0.1, crit: false });
     if (e.hp <= 0) killEnemy(i, e);
   }
@@ -1231,7 +1236,6 @@ function killEnemy(i, e) {
   spawnParticles(e.x, e.y, e.isBoss ? 60 : 20, '#900', 100);
   bloodPuddles.push({ x: e.x, y: e.y, r: (e.isBoss ? 20 : 6) + Math.random()*4 });
   if (bloodPuddles.length > 80) bloodPuddles.shift();
-  // взрывающийся при смерти
   if (e.isBoomer) {
     sfx.boomZombie();
     explodeAt(e.x, e.y, { radius: 50, dmg: 30 });
@@ -1251,7 +1255,6 @@ function checkKillAchievements() {
   if (runKills >= 100) unlockAchievement('kills100');
 }
 
-// --- UPDATE ---
 let lastTime = performance.now();
 function loop(now) {
   const dt = Math.min((now - lastTime) / 1000, 0.05);
@@ -1268,7 +1271,6 @@ function update(dt) {
   updateInput();
   const zone = getZone();
 
-  // Дэш
   if (player.dashCd > 0) player.dashCd -= dt;
   if (player.invuln > 0) player.invuln -= dt;
   if (player.dashTimer > 0) {
@@ -1346,7 +1348,6 @@ function update(dt) {
     }
   }
 
-  // Пули
   for (let i = bullets.length-1; i >= 0; i--) {
     const b = bullets[i];
     b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
@@ -1362,12 +1363,11 @@ function update(dt) {
     for (let ei = 0; ei < enemies.length; ei++) {
       const e = enemies[ei];
       if (b.x > e.x - e.w/2 && b.x < e.x + e.w/2 && b.y > e.y - e.h/2 && b.y < e.y + e.h/2) {
-        // щит: блокирует пули спереди
         if (e.isShield) {
           const angToBullet = Math.atan2(b.y - e.y, b.x - e.x);
           const front = e.dir;
           let diff = Math.abs(((angToBullet - front + Math.PI*3) % (Math.PI*2)) - Math.PI);
-          if (diff < Math.PI / 3) { // ±60° = 120°
+          if (diff < Math.PI / 3) {
             sfx.shieldHit();
             spawnParticles(b.x, b.y, 4, '#ccf', 50);
             hit = true; break;
@@ -1387,7 +1387,6 @@ function update(dt) {
     if (hit) bullets.splice(i,1);
   }
 
-  // Вражеские снаряды
   for (let i = enemyProjectiles.length-1; i >= 0; i--) {
     const p = enemyProjectiles[i];
     p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
@@ -1426,7 +1425,6 @@ function update(dt) {
     hitMarkers[i].life -= dt;
     if (hitMarkers[i].life <= 0) hitMarkers.splice(i,1);
   }
-  // Газовые облака
   for (let i = gasClouds.length-1; i >= 0; i--) {
     const g = gasClouds[i];
     g.life -= dt;
@@ -1438,12 +1436,10 @@ function update(dt) {
     }
   }
 
-  // Враги
   for (let i = enemies.length-1; i >= 0; i--) {
     const e = enemies[i];
     if (e.hitFlash > 0) e.hitFlash -= dt;
 
-    // Плевун
     if (e.isSpitter) {
       e.spitCd -= dt;
       const dToP = Math.hypot(player.x - e.x, player.y - e.y);
@@ -1455,7 +1451,6 @@ function update(dt) {
         e.dir = ang;
       }
     }
-    // Некромант: воскрешает из ближайшей лужи
     if (e.isNecro) {
       e.necroCd -= dt;
       if (e.necroCd <= 0) {
@@ -1474,14 +1469,12 @@ function update(dt) {
         }
       }
     }
-    // Пердун
     if (e.isMiniBoss) {
       if (e.fartState === 'idle') {
         e.fartCd -= dt;
         if (e.fartCd <= 0) { e.fartState = 'turning'; e.fartTimer = 0.7; }
       } else if (e.fartState === 'turning') {
         e.fartTimer -= dt;
-        // показательный разворот: смотрит на игрока
         e.dir = Math.atan2(player.y - e.y, player.x - e.x);
         if (e.fartTimer <= 0) {
           e.fartState = 'idle';
@@ -1491,10 +1484,8 @@ function update(dt) {
         }
       }
     }
-    // Босс
     if (e.isBoss) updateBossAttacks(e, dt);
 
-    // Летун: игнорирует стены — просто летит к игроку
     if (e.isFlyer) {
       const dx = player.x - e.x, dy = player.y - e.y;
       const d = Math.hypot(dx, dy);
@@ -1516,7 +1507,6 @@ function update(dt) {
       continue;
     }
 
-    // Обычное движение по A*
     const movedDist = Math.hypot(e.x - e.lastX, e.y - e.lastY);
     if (movedDist < 0.3) e.stuckTimer += dt; else e.stuckTimer = 0;
     e.lastX = e.x; e.lastY = e.y;
@@ -1686,6 +1676,7 @@ function resetRun() {
   player.critChance = 0.15;
   player.critMul = 2.0;
   player.invuln = 0; player.dashCd = 0; player.dashTimer = 0;
+  player.hasCross = false;
   currentZone = ZONE_CHURCH;
   const zone = getZone();
   buildGrid(zone);
@@ -1766,7 +1757,48 @@ function pickUpgrade(idx) {
   lastTime = performance.now();
 }
 
-// --- RENDER ---
+const overlay = document.getElementById('overlay');
+const pauseOverlay = document.getElementById('pauseOverlay');
+const settingsPanel = document.getElementById('settingsPanel');
+const rotateHint = document.getElementById('rotateHint');
+const difficultyScreen = document.getElementById('difficultyScreen');
+const storyScreen = document.getElementById('storyScreen');
+const gameoverScreen = document.getElementById('gameoverScreen');
+const victoryScreen = document.getElementById('victoryScreen');
+
+function showGameOver() {
+  const t = Math.floor(runTime);
+  document.getElementById('goStats').innerHTML =
+    'ВОЛН: <b>' + wave + '</b><br>' +
+    'КИЛЛОВ: <b>' + kills + '</b><br>' +
+    'МЕХАНИЗМОВ: <b>' + mechanicsCollected + '/' + MECHANICS_REQUIRED + '</b><br>' +
+    'ВРЕМЯ: <b>' + Math.floor(t/60) + ':' + String(t%60).padStart(2,'0') + '</b><br>' +
+    'СЛОЖНОСТЬ: <b>' + getDiff().label + '</b>';
+  gameoverScreen.classList.add('show');
+  updateRecords({ wave, kills, time: runTime, won: false });
+}
+function showVictory() {
+  const t = Math.floor(runTime);
+  document.getElementById('vicStats').innerHTML =
+    'ВОЛН ПРОЙДЕНО: <b>' + WAVES_TO_WIN + '</b><br>' +
+    'КИЛЛОВ: <b>' + kills + '</b><br>' +
+    'ВРЕМЯ: <b>' + Math.floor(t/60) + ':' + String(t%60).padStart(2,'0') + '</b><br>' +
+    'СЛОЖНОСТЬ: <b>' + getDiff().label + '</b>';
+  victoryScreen.classList.add('show');
+  updateRecords({ wave: WAVES_TO_WIN, kills, time: runTime, won: true });
+}
+
+function drawTutorial() {
+  if (tutorialTimer <= 0) return;
+  const a = Math.min(1, tutorialTimer / 2);
+  ctx.globalAlpha = a * 0.9;
+  ctx.textAlign = 'center'; ctx.font = 'bold 9px monospace'; ctx.fillStyle = '#fc6';
+  ctx.fillText('ЛЕВЫЙ СТИК — ДВИЖЕНИЕ', GAME_W * 0.25, GAME_H - 70);
+  ctx.fillText('ПРАВЫЙ СТИК — ПРИЦЕЛ И ОГОНЬ', GAME_W * 0.75, GAME_H - 70);
+  ctx.fillText('КУЛАК (E), ГРАНАТА (G), ДЭШ (SHIFT)', GAME_W/2, GAME_H - 56);
+  ctx.globalAlpha = 1;
+}
+
 function render() {
   const zone = getZone();
   ctx.fillStyle = zone.floor === 'church' ? '#0a0000' : '#080808';
@@ -1786,7 +1818,6 @@ function render() {
     ctx.beginPath(); ctx.arc(w.x - camera.x, w.y - camera.y, w.r, 0, Math.PI*2); ctx.stroke();
     ctx.globalAlpha = 1;
   }
-  // Газовые облака
   for (const g of gasClouds) {
     const a = Math.min(1, g.life / g.maxLife * 1.5) * 0.6;
     ctx.globalAlpha = a;
@@ -1875,7 +1906,6 @@ function render() {
     ctx.fillStyle = e.isBoss ? '#611' : (e.isMiniBoss ? '#4a2' : '#2a3'); ctx.fillRect(-4, -e.h/2 - 2, 8, 6);
     ctx.fillStyle = e.isBoss ? '#f80' : '#f00'; ctx.fillRect(-3, -e.h/2, 2, 2); ctx.fillRect(1, -e.h/2, 2, 2);
     ctx.fillStyle = e.color; ctx.fillRect(-e.w/2 - 2, -2, 3, 4); ctx.fillRect(e.w/2 - 1, -2, 3, 4);
-    // Щит: серая полоса спереди
     if (e.isShield) {
       ctx.fillStyle = '#aab';
       const sx2 = Math.cos(e.dir) * (e.w/2 + 2);
@@ -1886,15 +1916,12 @@ function render() {
       ctx.fillRect(-3, -8, 6, 16);
       ctx.restore();
     }
-    // Взрывающийся: мигает
     if (e.isBoomer && Math.floor(performance.now()/150) % 2 === 0) {
       ctx.fillStyle = '#f60'; ctx.fillRect(-e.w/2+2, -e.h/2+2, e.w-4, e.h-4);
     }
-    // Некромант: фиолетовый капюшон
     if (e.isNecro) {
       ctx.fillStyle = '#405'; ctx.fillRect(-e.w/2+2, -e.h/2+2, e.w-4, 5);
     }
-    // Летун: крылья
     if (e.isFlyer) {
       ctx.fillStyle = '#69a';
       const w = Math.sin(performance.now()/100) * 2;
@@ -2013,14 +2040,20 @@ function drawFireButton() {
 function drawActionButtons() {
   const p = punchButton;
   ctx.globalAlpha = punchCooldown > 0 ? 0.4 : 0.75;
-  ctx.fillStyle = p.pressed ? '#400' : '#200';
+  ctx.fillStyle = p.pressed ? (player.hasCross ? '#400' : '#800') : (player.hasCross ? '#200' : '#300');
   ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI*2); ctx.fill();
-  ctx.strokeStyle = '#eee'; ctx.lineWidth = 2;
+  ctx.strokeStyle = player.hasCross ? '#eee' : '#f80'; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI*2); ctx.stroke();
-  // крест
-  ctx.fillStyle = '#fff';
-  ctx.fillRect(p.x - 1, p.y - 6, 2, 12);
-  ctx.fillRect(p.x - 5, p.y - 1, 10, 2);
+  if (player.hasCross) {
+    // белый крест
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(p.x - 1, p.y - 7, 2, 14);
+    ctx.fillRect(p.x - 5, p.y - 1, 10, 2);
+  } else {
+    // кулак
+    ctx.fillStyle = '#fca'; ctx.font = 'bold 8px monospace'; ctx.textAlign = 'center';
+    ctx.fillText('КУЛАК', p.x, p.y + 3);
+  }
   ctx.globalAlpha = 1;
 
   const g = grenadeButton;
@@ -2206,49 +2239,6 @@ function updateStickVisuals() {
   };
   drawStick(leftStick, '#0c0'); drawStick(rightStick, '#c00');
   ctx.globalAlpha = 1; ctx.restore();
-}
-
-// --- UI ---
-const overlay = document.getElementById('overlay');
-const pauseOverlay = document.getElementById('pauseOverlay');
-const settingsPanel = document.getElementById('settingsPanel');
-const rotateHint = document.getElementById('rotateHint');
-const difficultyScreen = document.getElementById('difficultyScreen');
-const storyScreen = document.getElementById('storyScreen');
-const gameoverScreen = document.getElementById('gameoverScreen');
-const victoryScreen = document.getElementById('victoryScreen');
-
-function showGameOver() {
-  const t = Math.floor(runTime);
-  document.getElementById('goStats').innerHTML =
-    'ВОЛН: <b>' + wave + '</b><br>' +
-    'КИЛЛОВ: <b>' + kills + '</b><br>' +
-    'МЕХАНИЗМОВ: <b>' + mechanicsCollected + '/' + MECHANICS_REQUIRED + '</b><br>' +
-    'ВРЕМЯ: <b>' + Math.floor(t/60) + ':' + String(t%60).padStart(2,'0') + '</b><br>' +
-    'СЛОЖНОСТЬ: <b>' + getDiff().label + '</b>';
-  gameoverScreen.classList.add('show');
-  updateRecords({ wave, kills, time: runTime, won: false });
-}
-function showVictory() {
-  const t = Math.floor(runTime);
-  document.getElementById('vicStats').innerHTML =
-    'ВОЛН ПРОЙДЕНО: <b>' + WAVES_TO_WIN + '</b><br>' +
-    'КИЛЛОВ: <b>' + kills + '</b><br>' +
-    'ВРЕМЯ: <b>' + Math.floor(t/60) + ':' + String(t%60).padStart(2,'0') + '</b><br>' +
-    'СЛОЖНОСТЬ: <b>' + getDiff().label + '</b>';
-  victoryScreen.classList.add('show');
-  updateRecords({ wave: WAVES_TO_WIN, kills, time: runTime, won: true });
-}
-
-function drawTutorial() {
-  if (tutorialTimer <= 0) return;
-  const a = Math.min(1, tutorialTimer / 2);
-  ctx.globalAlpha = a * 0.9;
-  ctx.textAlign = 'center'; ctx.font = 'bold 9px monospace'; ctx.fillStyle = '#fc6';
-  ctx.fillText('ЛЕВЫЙ СТИК — ДВИЖЕНИЕ', GAME_W * 0.25, GAME_H - 70);
-  ctx.fillText('ПРАВЫЙ СТИК — ПРИЦЕЛ И ОГОНЬ', GAME_W * 0.75, GAME_H - 70);
-  ctx.fillText('КРЕСТ (E) — БЛИЖНИЙ БОЙ, ГРАНАТА (G), ДЭШ (SHIFT)', GAME_W/2, GAME_H - 56);
-  ctx.globalAlpha = 1;
 }
 
 function startGame() {
