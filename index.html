@@ -503,18 +503,29 @@ function collideRect(ent, r) {
   return { x: ent.x - ent.w/2, y: ent.y - ent.h/2, w: ent.w, h: ent.h };
 }
 function resolveEntityWalls(ent, walls) {
-  // раздельно по осям: сначала X, потом Y
-  const box = () => ({ x: ent.x - ent.w/2, y: ent.y - ent.h/2, w: ent.w, h: ent.h });
-  let b = box();
-  for (const wall of walls) {
-    if (aabb(b, wall)) {
-      // выталкиваем по X
-      if (ent._lastX !== undefined && ent.x > ent._lastX) ent.x = wall.x - ent.w/2;
-      else if (ent._lastX !== undefined && ent.x < ent._lastX) ent.x = wall.x + wall.w + ent.w/2;
-      else ent.x = (ent.x < wall.x + wall.w/2) ? wall.x - ent.w/2 : wall.x + wall.w + ent.w/2;
-      b = box();
+  // несколько итераций, чтобы разрулить углы
+  for (let iter = 0; iter < 3; iter++) {
+    let moved = false;
+    const ex = ent.x - ent.w/2, ey = ent.y - ent.h/2;
+    for (const wall of walls) {
+      if (ex < wall.x + wall.w && ex + ent.w > wall.x && ey < wall.y + wall.h && ey + ent.h > wall.y) {
+        // перекрытия по осям
+        const overlapX = Math.min(ex + ent.w - wall.x, wall.x + wall.w - ex);
+        const overlapY = Math.min(ey + ent.h - wall.y, wall.y + wall.h - ey);
+        if (overlapX < overlapY) {
+          // выталкиваем по X в сторону меньшего перекрытия
+          if (ent.x < wall.x + wall.w/2) ent.x -= overlapX;
+          else ent.x += overlapX;
+        } else {
+          if (ent.y < wall.y + wall.h/2) ent.y -= overlapY;
+          else ent.y += overlapY;
+        }
+        moved = true;
+      }
     }
+    if (!moved) break;
   }
+}
   b = box();
   for (const wall of walls) {
     if (aabb(b, wall)) {
@@ -527,8 +538,8 @@ function resolveEntityWalls(ent, walls) {
   ent._lastX = ent.x; ent._lastY = ent.y;
 }
 function clampToZone(ent, zone) {
-  ent.x = Math.max(ent.w/2 + 16, Math.min(zone.w - ent.w/2 - 16, ent.x));
-  ent.y = Math.max(ent.h/2 + 16, Math.min(zone.h - ent.h/2 - 16, ent.y));
+  ent.x = Math.max(ent.w/2, Math.min(zone.w - ent.w/2, ent.x));
+  ent.y = Math.max(ent.h/2, Math.min(zone.h - ent.h/2, ent.y));
 }
 
 // --- WORLD OBJECTS ---
@@ -682,21 +693,20 @@ function update(dt) {
   if (input.aim.x || input.aim.y) player.dir = Math.atan2(input.aim.y, input.aim.x);
   else if (player.moving) player.dir = Math.atan2(input.move.y, input.move.x);
 
-  // Дверь: если открыта и игрок рядом — переход
-  if (zone.door && zone.door.open) {
-    const cx = player.x, cy = player.y;
-    if (cx > zone.door.x - 8 && cx < zone.door.x + zone.door.w + 8 &&
-        cy > zone.door.y - 8 && cy < zone.door.y + zone.door.h + 8) {
-      if (currentZone === ZONE_CHURCH) transitionToZone(ZONE_STREET);
-    }
-  } else if (zone.door && !zone.door.open) {
-    // если игрок пытается пройти в дверь — звук «заперто»
-    const cx = player.x, cy = player.y;
-    if (cx > zone.door.x - 8 && cx < zone.door.x + zone.door.w + 8 &&
-        cy > zone.door.y - 8 && cy < zone.door.y + zone.door.h + 8) {
-      sfx.doorLocked();
+    // Дверь: триггер по пересечению прямоугольников
+  if (zone.door) {
+    const pbox = { x: player.x - player.w/2, y: player.y - player.h/2, w: player.w, h: player.h };
+    const dbox = { x: zone.door.x - 6, y: zone.door.y - 6, w: zone.door.w + 12, h: zone.door.h + 12 };
+    const touchDoor = aabb(pbox, dbox);
+    if (touchDoor) {
+      if (zone.door.open) {
+        if (currentZone === ZONE_CHURCH) transitionToZone(ZONE_STREET);
+      } else {
+        if (doorLockedCd <= 0) { sfx.doorLocked(); doorLockedCd = 1.0; }
+      }
     }
   }
+  let (doorLockedCd > 0) doorLockedCd -= dt;
 
   // камера + тряска + clamp
   let shakeX = 0, shakeY = 0;
