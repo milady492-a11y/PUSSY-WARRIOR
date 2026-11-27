@@ -168,7 +168,10 @@ const sfx = {
   hurt: () => { playNoise(0.2, 0.4, 300); playTone(70, 0.2, 'sawtooth', 0.3, 30); },
   weaponSwitch: () => { playTone(440, 0.05, 'square', 0.2, 660); },
   footstep: () => { playNoise(0.05, 0.08, 400); },
-  menuClick: () => { playTone(500, 0.05, 'square', 0.2); }
+  menuClick: () => { playTone(500, 0.05, 'square', 0.2); },
+  pickup: () => { playTone(660, 0.08, 'square', 0.25, 880); },
+  pickupHealth: () => { playTone(520, 0.12, 'triangle', 0.3, 780); },
+  pickupMech: () => { playTone(400, 0.15, 'square', 0.3, 800); playTone(800, 0.15, 'square', 0.2, 1200); }
 };
 function vibrate(ms) { if (settings.vibration && navigator.vibrate) navigator.vibrate(ms); }
 
@@ -185,7 +188,6 @@ function touchStart(e) {
   for (const t of e.changedTouches) {
     const lx = t.clientX - rect.left, ly = t.clientY - rect.top;
     const gx = lx / rect.width * GAME_W, gy = ly / rect.height * GAME_H;
-    // FIRE button (только если autoFire выключен)
     if (!settings.autoFire && Math.hypot(gx - fireButton.x, gy - fireButton.y) <= fireButton.r + 6) {
       fireButton.pressed = true; input.manualFire = true;
       continue;
@@ -275,9 +277,14 @@ function getTier(wave) {
 
 let wave = 1;
 let kills = 0;
-let waveState = 'spawning'; // 'spawning' | 'clearing' | 'intermission'
-let waveEnemiesLeft = 0;
+let waveState = 'spawning';
 let intermissionTimer = 0;
+
+// --- ZONE / OBJECTIVES ---
+let currentZone = 0; // 0 = церковь, 1 = улица (пока не используется)
+let mechanicsCollected = 0;
+const MECHANICS_REQUIRED = 5;
+let mechanicsGuaranteedLeft = 0; // сколько зомби ещё гарантированно дропнут механизм в этой волне
 
 // --- WORLD OBJECTS ---
 const player = { x: 240, y: 135, w: 14, h: 16, speed: 90, hp: 100, maxHp: 100, dir: 1, moving: false, walkPhase: 0, stepTimer: 0 };
@@ -286,6 +293,10 @@ const particles = [];
 const bloodPuddles = [];
 const bullets = [];
 const enemies = [];
+const pickups = []; // лут на земле
+let hurtFlash = 0;       // красная вспышка
+let cameraShake = 0;     // тряска камеры
+let hurtSfxCd = 0;       // кулдаун звука урона
 
 const weapons = [
   { name: 'PISTOL', ammo: Infinity, maxAmmo: Infinity, damage: 10, fireRate: 0.22, bulletSpeed: 260, spread: 0.02, pellets: 1, color: '#ff8' },
@@ -309,7 +320,6 @@ function spawnEnemy(type, x, y, waveHpMul, waveSpeedMul) {
 }
 
 function startWave() {
-  const tier = getTier(wave);
   const baseCount = 3 + Math.floor(wave * 0.8);
   const count = Math.min(baseCount, 18);
   const hpMul = 1 + (wave - 1) * 0.12;
@@ -323,15 +333,48 @@ function startWave() {
     const type = Math.random() < runnerChance ? 'runner' : 'walker';
     spawnEnemy(type, sx, sy, hpMul, speedMul);
   }
-  waveEnemiesLeft = count;
+  // гарантированный дроп механизмов: первые 5 зомби в зоне 0 (пока цель не выполнена)
+  mechanicsGuaranteedLeft = (currentZone === 0 && mechanicsCollected < MECHANICS_REQUIRED)
+    ? Math.min(5, MECHANICS_REQUIRED - mechanicsCollected)
+    : 0;
   waveState = 'clearing';
   sfx.growl();
 }
 
 function nextWave() {
   wave++;
-  const tier = getTier(wave);
   startWave();
+}
+
+// --- ДРОП ---
+function dropLoot(e) {
+  // механизм — гарантированно
+  if (mechanicsGuaranteedLeft > 0) {
+    mechanicsGuaranteedLeft--;
+    pickups.push({ x: e.x, y: e.y, type: 'mech', life: 30 });
+    return;
+  }
+  // иначе — по шансу
+  const r = Math.random();
+  if (r < 0.12) pickups.push({ x: e.x, y: e.y, type: 'shotgunAmmo', life: 15 });
+  else if (r < 0.30) pickups.push({ x: e.x, y: e.y, type: 'rifleAmmo', life: 15 });
+  else if (r < 0.40) pickups.push({ x: e.x, y: e.y, type: 'health', life: 15 });
+}
+
+function applyPickup(p) {
+  if (p.type === 'shotgunAmmo') {
+    weapons[1].ammo = Math.min(weapons[1].maxAmmo, weapons[1].ammo + 5);
+    sfx.pickup();
+  } else if (p.type === 'rifleAmmo') {
+    weapons[2].ammo = Math.min(weapons[2].maxAmmo, weapons[2].ammo + 30);
+    sfx.pickup();
+  } else if (p.type === 'health') {
+    player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.35);
+    sfx.pickupHealth();
+  } else if (p.type === 'mech') {
+    mechanicsCollected++;
+    sfx.pickupMech();
+  }
 }
 
 // --- UPDATE ---
@@ -360,16 +403,27 @@ function update(dt) {
   if (input.aim.x || input.aim.y) player.dir = Math.atan2(input.aim.y, input.aim.x);
   else if (player.moving) player.dir = Math.atan2(input.move.y, input.move.x);
 
-  camera.x = player.x + player.w/2 - GAME_W/2;
-  camera.y = player.y + player.h/2 - GAME_H/2;
+  // Тряска камеры
+  let shakeX = 0, shakeY = 0;
+  if (cameraShake > 0) {
+    cameraShake -= dt;
+    const k = Math.max(0, cameraShake / 0.15);
+    shakeX = (Math.random() - 0.5) * 4 * k;
+    shakeY = (Math.random() - 0.5) * 4 * k;
+  }
+  camera.x = player.x + player.w/2 - GAME_W/2 + shakeX;
+  camera.y = player.y + player.h/2 - GAME_H/2 + shakeY;
 
   if (fireCooldown > 0) fireCooldown -= dt;
+  if (hurtFlash > 0) hurtFlash -= dt * 3;
+  if (hurtSfxCd > 0) hurtSfxCd -= dt;
+
   const wpn = weapons[activeSlot];
   if (input.firing && fireCooldown <= 0 && (wpn.ammo > 0 || wpn.ammo === Infinity)) {
     fireWeapon(wpn);
   }
 
-  // ВОЛНЫ
+  // Волны
   if (waveState === 'intermission') {
     intermissionTimer -= dt;
     if (intermissionTimer <= 0) { waveState = 'spawning'; nextWave(); }
@@ -411,7 +465,9 @@ function update(dt) {
     }
     if (dist < (e.w/2 + player.w/2)) {
       player.hp -= e.damage * dt * 2;
-      if (Math.random() < 0.1) sfx.hurt();
+      hurtFlash = Math.min(1, hurtFlash + dt * 2.5);
+      cameraShake = 0.15;
+      if (hurtSfxCd <= 0) { sfx.hurt(); hurtSfxCd = 0.5; }
       spawnParticles(player.x, player.y, 2, '#f00', 30);
     }
     if (e.hp <= 0) {
@@ -421,6 +477,18 @@ function update(dt) {
       spawnParticles(e.x, e.y, 20, '#900', 80);
       bloodPuddles.push({ x: e.x, y: e.y, r: 6 + Math.random()*4 });
       if (bloodPuddles.length > 50) bloodPuddles.shift();
+      dropLoot(e);
+    }
+  }
+
+  // Лут: таймер жизни + подбор
+  for (let i = pickups.length-1; i >= 0; i--) {
+    const p = pickups[i];
+    p.life -= dt;
+    if (p.life <= 0) { pickups.splice(i,1); continue; }
+    if (Math.hypot(p.x - player.x, p.y - player.y) < 14) {
+      applyPickup(p);
+      pickups.splice(i,1);
     }
   }
 
@@ -439,7 +507,10 @@ function update(dt) {
     player.hp = player.maxHp;
     enemies.length = 0;
     bloodPuddles.length = 0;
-    wave = 1; kills = 0; waveState = 'spawning'; waveEnemiesLeft = 0; intermissionTimer = 0;
+    pickups.length = 0;
+    wave = 1; kills = 0; waveState = 'spawning'; intermissionTimer = 0;
+    mechanicsCollected = 0; mechanicsGuaranteedLeft = 0;
+    currentZone = 0;
   }
 }
 
@@ -502,6 +573,27 @@ function render() {
   for (let x = ox; x < GAME_W; x += cell) { ctx.beginPath(); ctx.moveTo(x+0.5, 0); ctx.lineTo(x+0.5, GAME_H); ctx.stroke(); }
   for (let y = oy; y < GAME_H; y += cell) { ctx.beginPath(); ctx.moveTo(0, y+0.5); ctx.lineTo(GAME_W, y+0.5); ctx.stroke(); }
 
+  // Лут
+  for (const p of pickups) {
+    const sx = p.x - camera.x, sy = p.y - camera.y;
+    const blink = p.life < 3 && Math.floor(p.life * 8) % 2 === 0;
+    if (blink) continue;
+    if (p.type === 'shotgunAmmo') {
+      ctx.fillStyle = '#f80'; ctx.fillRect(sx-3, sy-3, 6, 6);
+      ctx.fillStyle = '#000'; ctx.fillRect(sx-1, sy-3, 1, 6); ctx.fillRect(sx+1, sy-3, 1, 6);
+    } else if (p.type === 'rifleAmmo') {
+      ctx.fillStyle = '#8cf'; ctx.fillRect(sx-3, sy-3, 6, 6);
+      ctx.fillStyle = '#000'; ctx.fillRect(sx-1, sy-3, 1, 6); ctx.fillRect(sx+1, sy-3, 1, 6);
+    } else if (p.type === 'health') {
+      ctx.fillStyle = '#fff'; ctx.fillRect(sx-4, sy-4, 8, 8);
+      ctx.fillStyle = '#c00'; ctx.fillRect(sx-1, sy-3, 2, 6); ctx.fillRect(sx-3, sy-1, 6, 2);
+    } else if (p.type === 'mech') {
+      ctx.fillStyle = '#fd0'; ctx.fillRect(sx-4, sy-4, 8, 8);
+      ctx.fillStyle = '#a80'; ctx.fillRect(sx-2, sy-2, 4, 4);
+      ctx.fillStyle = '#000'; ctx.fillRect(sx-3, sy-3, 1, 1); ctx.fillRect(sx+2, sy+2, 1, 1);
+    }
+  }
+
   for (const b of bullets) { ctx.fillStyle = b.color; ctx.fillRect(b.x - camera.x - 1.5, b.y - camera.y - 1.5, 3, 3); }
 
   for (const e of enemies) {
@@ -513,7 +605,6 @@ function render() {
     ctx.fillStyle = '#f00'; ctx.fillRect(-3, -e.h/2, 2, 2); ctx.fillRect(1, -e.h/2, 2, 2);
     ctx.fillStyle = e.color; ctx.fillRect(-e.w/2 - 2, -2, 3, 4); ctx.fillRect(e.w/2 - 1, -2, 3, 4);
     ctx.restore();
-    // HP bar после первого попадания
     if (e.damaged) {
       const bw = 16, bh = 2;
       const bx = sx - bw/2, by = sy - e.h/2 - 8;
@@ -531,6 +622,16 @@ function render() {
     ctx.fillRect(p.x - camera.x, p.y - camera.y, p.size, p.size);
   }
   ctx.globalAlpha = 1;
+
+  // Красная вспышка по краям экрана
+  if (hurtFlash > 0) {
+    const a = Math.min(0.6, hurtFlash);
+    const grad = ctx.createRadialGradient(GAME_W/2, GAME_H/2, GAME_H*0.3, GAME_W/2, GAME_H/2, GAME_W*0.7);
+    grad.addColorStop(0, 'rgba(255,0,0,0)');
+    grad.addColorStop(1, 'rgba(255,0,0,' + a + ')');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, GAME_W, GAME_H);
+  }
 
   if (state === 'playing' || state === 'paused') drawHUD();
 }
@@ -576,7 +677,7 @@ function drawHUD() {
   ctx.strokeStyle = '#600'; ctx.strokeRect(4.5, 4.5, 23, 23);
   ctx.fillStyle = '#c00'; ctx.fillRect(11, 10, 3, 12); ctx.fillRect(16, 10, 3, 12);
 
-  // Wave + tier + kills (сверху по центру)
+  // Wave + tier + kills
   const tier = getTier(wave);
   ctx.textAlign = 'center';
   ctx.font = 'bold 11px monospace'; ctx.fillStyle = '#f33';
@@ -584,6 +685,12 @@ function drawHUD() {
   ctx.font = '9px monospace'; ctx.fillStyle = '#a00';
   const enemiesLeftTxt = waveState === 'clearing' ? ('врагов: ' + enemies.length) : (waveState === 'intermission' ? ('следующая через ' + Math.ceil(intermissionTimer) + '...') : '');
   ctx.fillText(enemiesLeftTxt + '   киллов: ' + kills, GAME_W/2, 26);
+
+  // Механизмы (в зоне 0)
+  if (currentZone === 0) {
+    ctx.font = 'bold 9px monospace'; ctx.fillStyle = '#fd0'; ctx.textAlign = 'right';
+    ctx.fillText('МЕХАНИЗМЫ ' + mechanicsCollected + '/' + MECHANICS_REQUIRED, GAME_W - 8, 40);
+  }
 
   // HP bar
   ctx.fillStyle = 'rgba(20,0,0,0.7)'; ctx.fillRect(34, 4, 100, 24);
@@ -640,8 +747,12 @@ document.getElementById('btnStart').addEventListener('click', () => {
   state = 'playing'; lastTime = performance.now();
   player.hp = player.maxHp; player.x = 240; player.y = 135;
   enemies.length = 0; bloodPuddles.length = 0; particles.length = 0; bullets.length = 0;
-  wave = 1; kills = 0; waveEnemiesLeft = 0; intermissionTimer = 0;
+  pickups.length = 0;
+  wave = 1; kills = 0; intermissionTimer = 0;
+  mechanicsCollected = 0; mechanicsGuaranteedLeft = 0;
+  currentZone = 0;
   weapons[1].ammo = 0; weapons[2].ammo = 0;
+  hurtFlash = 0; cameraShake = 0; hurtSfxCd = 0;
   waveState = 'spawning';
   startWave();
 });
