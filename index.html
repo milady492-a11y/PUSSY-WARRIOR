@@ -47,6 +47,21 @@
     font-size: clamp(9px, 2.4vw, 11px); color: #a55; letter-spacing: 1px;
     margin-top: 12px; text-align: center; line-height: 1.6;
   }
+  #achievementsToggle {
+    margin-top: 10px; font-size: clamp(9px, 2.4vw, 11px); color: #a55;
+    background: none; border: 1px dashed #500; padding: 4px 10px;
+    font-family: 'Courier New', monospace; cursor: pointer; letter-spacing: 1px;
+  }
+  #achievementsBox {
+    display: none; margin-top: 8px; font-size: clamp(9px, 2.4vw, 11px);
+    color: #733; text-align: left; line-height: 1.7;
+    max-width: min(90vw, 360px); padding: 8px 12px;
+    border: 1px solid #400; background: rgba(20,0,0,0.5);
+  }
+  #achievementsBox.show { display: block; }
+  #achievementsBox .ach { white-space: nowrap; }
+  #achievementsBox .ach.done { color: #fc6; }
+  #achievementsBox .ach:not(.done) { color: #633; }
   .btn {
     min-width: 200px; min-height: 52px; padding: 12px 28px;
     font-size: clamp(15px, 3.6vw, 19px); font-weight: bold; letter-spacing: 3px; cursor: pointer;
@@ -147,6 +162,8 @@
   <button class="btn" id="btnSettings">SETTINGS</button>
   <div class="devtip">СОВЕТ ОТ РАЗРАБОТЧИКА: ДОБАВЬТЕ ИГРУ НА РАБОЧИЙ СТОЛ ТЕЛЕФОНА</div>
   <div class="records" id="recordsBox"></div>
+  <button id="achievementsToggle">ДОСТИЖЕНИЯ ▼</button>
+  <div id="achievementsBox"></div>
 </div>
 
 <div id="pauseOverlay">
@@ -215,6 +232,7 @@ const CELL = 16;
 const WAVES_TO_WIN = 10;
 const INTERMISSION_TIME = 2.5;
 const MECH_DOOR_SURGE = 18;
+const FOG_RADIUS_CELLS = 3;
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 canvas.width = GAME_W;
@@ -264,6 +282,44 @@ function renderRecords() {
   box.innerHTML = parts.join(' · ');
 }
 renderRecords();
+
+// --- ДОСТИЖЕНИЯ ---
+const ACHIEVEMENTS = [
+  { id: 'firstblood', name: 'ПЕРВАЯ КРОВЬ', desc: 'Убей первого зомби' },
+  { id: 'kills100',   name: 'СТО КИЛЛОВ',   desc: '100 убийств за забег' },
+  { id: 'mechanic',   name: 'МЕХАНИК',      desc: 'Собери все 5 механизмов' },
+  { id: 'wave5',      name: 'ПЕРЕЖИЛ ПЯТЬ', desc: 'Дойди до 5-й волны' },
+  { id: 'bosskill',   name: 'УБИЙЦА БОССА', desc: 'Убей финального босса' },
+  { id: 'victory',    name: 'ПОБЕДА',       desc: 'Пройди игру' }
+];
+function loadAchievements() {
+  try { return JSON.parse(localStorage.getItem('pb_achievements') || '{}'); } catch(e) { return {}; }
+}
+function saveAchievements(a) { try { localStorage.setItem('pb_achievements', JSON.stringify(a)); } catch(e) {} }
+function unlockAchievement(id) {
+  const a = loadAchievements();
+  if (!a[id]) {
+    a[id] = true;
+    saveAchievements(a);
+    renderAchievements();
+    showToast('ДОСТИЖЕНИЕ: ' + (ACHIEVEMENTS.find(x => x.id === id)?.name || id), '#fc6');
+  }
+}
+function renderAchievements() {
+  const a = loadAchievements();
+  const box = document.getElementById('achievementsBox');
+  box.innerHTML = ACHIEVEMENTS.map(ach => {
+    const done = !!a[ach.id];
+    return '<div class="ach' + (done ? ' done' : '') + '">' + (done ? '✔ ' : '✘ ') + ach.name + ' — ' + ach.desc + '</div>';
+  }).join('');
+}
+renderAchievements();
+document.getElementById('achievementsToggle').addEventListener('click', () => {
+  const box = document.getElementById('achievementsBox');
+  box.classList.toggle('show');
+  document.getElementById('achievementsToggle').textContent = box.classList.contains('show') ? 'ДОСТИЖЕНИЯ ▲' : 'ДОСТИЖЕНИЯ ▼';
+  sfx.menuClick();
+});
 
 // --- DIFFICULTY ---
 const DIFFICULTY = {
@@ -328,7 +384,9 @@ const sfx = {
   grenadeThrow: () => { playTone(300, 0.1, 'triangle', 0.2, 500); },
   explosion: () => { playNoise(0.5, 0.6, 400); playTone(60, 0.5, 'sawtooth', 0.4, 20); },
   spit: () => { playTone(220, 0.15, 'sawtooth', 0.25, 100); },
-  bossRoar: () => { playTone(40, 0.8, 'sawtooth', 0.4, 20); playNoise(0.6, 0.4, 200); }
+  bossRoar: () => { playTone(40, 0.8, 'sawtooth', 0.4, 20); playNoise(0.6, 0.4, 200); },
+  bossSlam: () => { playNoise(0.4, 0.5, 300); playTone(50, 0.4, 'sawtooth', 0.4, 20); },
+  bossCharge: () => { playTone(80, 0.5, 'sawtooth', 0.35, 200); }
 };
 function vibrate(ms) { if (settings.vibration && navigator.vibrate) navigator.vibrate(ms); }
 
@@ -365,9 +423,9 @@ function setMusicPattern(p) {
   music.step = 0;
 }
 const MUSIC_PATTERNS = {
-  calm:      { bpm: 70,  kickEvery: 4, hatEvery: 2, bassNotes: [55, 55, 49, 49], bassLen: 0.5,  melodyChance: 0.1 },
-  tense:     { bpm: 110, kickEvery: 2, hatEvery: 1, bassNotes: [55, 55, 58, 49], bassLen: 0.3,  melodyChance: 0.2 },
-  final:     { bpm: 140, kickEvery: 1, hatEvery: 1, bassNotes: [55, 58, 62, 49], bassLen: 0.22, melodyChance: 0.35 }
+  calm:  { bpm: 70,  kickEvery: 4, hatEvery: 2, bassNotes: [55, 55, 49, 49], bassLen: 0.5,  melodyChance: 0.1 },
+  tense: { bpm: 110, kickEvery: 2, hatEvery: 1, bassNotes: [55, 55, 58, 49], bassLen: 0.3,  melodyChance: 0.2 },
+  final: { bpm: 140, kickEvery: 1, hatEvery: 1, bassNotes: [55, 58, 62, 49], bassLen: 0.22, melodyChance: 0.35 }
 };
 function musicTick() {
   if (!music.running || !audioCtx) return;
@@ -538,6 +596,7 @@ let kills = 0;
 let waveState = 'spawning';
 let intermissionTimer = 0;
 let runTime = 0;
+let runKills = 0; // для достижений
 
 // --- ZONES ---
 const ZONE_CHURCH = 0, ZONE_STREET = 1;
@@ -554,14 +613,12 @@ const zones = [
     walls.push(W(0, h-16, w, 16, 'wall'));
     walls.push(W(0, 0, 16, h, 'wall'));
     walls.push(W(w-16, 0, 16, h, 'wall'));
-
     walls.push(W(320, 16, 16, 108, 'wall'));
     walls.push(W(624, 16, 16, 108, 'wall'));
     walls.push(W(320, 124, 100, 16, 'wall'));
     walls.push(W(540, 124, 100, 16, 'wall'));
     walls.push(W(440, 16, 20, 108, 'wall'));
     walls.push(W(500, 16, 20, 108, 'wall'));
-
     for (let i = 0; i < 4; i++) {
       const cy = 180 + i * 70;
       walls.push(W(200, cy, 16, 16, 'column'));
@@ -574,13 +631,11 @@ const zones = [
     }
     walls.push(W(120, 160, 12, 260, 'wall'));
     walls.push(W(828, 160, 12, 260, 'wall'));
-
     const door = { x: 460, y: 0, w: 40, h: 16, open: false };
     const spawnPoints = [
       { x: 80, y: 60 }, { x: 880, y: 60 },
       { x: 80, y: 460 }, { x: 880, y: 460 }
     ];
-
     return {
       id: ZONE_CHURCH, w, h, walls, door, spawnPoints,
       floor: 'church',
@@ -592,7 +647,6 @@ const zones = [
       ]
     };
   })(),
-
   (function buildStreet() {
     const w = 960, h = 540;
     const walls = [];
@@ -600,22 +654,18 @@ const zones = [
     walls.push(W(0, h-16, w, 16, 'fence'));
     walls.push(W(0, 0, 16, h, 'fence'));
     walls.push(W(w-16, 0, 16, h, 'fence'));
-
     walls.push(W(180, 140, 80, 44, 'car'));
     walls.push(W(700, 180, 80, 44, 'car'));
     walls.push(W(360, 340, 80, 44, 'car'));
     walls.push(W(620, 400, 80, 44, 'car'));
-
     walls.push(W(300, 100, 16, 160, 'fence'));
     walls.push(W(640, 280, 16, 160, 'fence'));
-
     const door = { x: 460, y: h-16, w: 40, h: 16, open: true };
     const spawnPoints = [
       { x: 100, y: 100 }, { x: 860, y: 100 },
       { x: 100, y: 440 }, { x: 860, y: 440 },
       { x: 480, y: 60 }, { x: 480, y: 480 }
     ];
-
     return {
       id: ZONE_STREET, w, h, walls, door, spawnPoints,
       floor: 'street',
@@ -646,8 +696,24 @@ function buildGrid(zone) {
     }
   }
   zone.grid = { cols, rows, data: grid };
+  // туман войны
+  zone.fog = new Uint8Array(cols * rows);
 }
 zones.forEach(buildGrid);
+
+function revealFog(zone, x, y, radius) {
+  if (!zone.fog) return;
+  const c0 = Math.floor(x / CELL), r0 = Math.floor(y / CELL);
+  const g = zone.grid;
+  for (let dr = -radius; dr <= radius; dr++) {
+    for (let dc = -radius; dc <= radius; dc++) {
+      if (dc*dc + dr*dr > radius*radius) continue;
+      const c = c0 + dc, r = r0 + dr;
+      if (c < 0 || r < 0 || c >= g.cols || r >= g.rows) continue;
+      zone.fog[r*g.cols + c] = 1;
+    }
+  }
+}
 
 // --- A* ---
 function findPath(zone, sx, sy, tx, ty) {
@@ -784,6 +850,7 @@ const pickups = [];
 const grenades = [];
 const explosions = [];
 const hitMarkers = [];
+const bossSlamWaves = []; // визуальные волны слэма босса
 let hurtFlash = 0, cameraShake = 0, hurtSfxCd = 0, doorLockedCd = 0;
 
 let mechanicsCollected = 0;
@@ -795,12 +862,13 @@ let grenadeCount = 2;
 const GRENADE_MAX = 5;
 let grenadeCooldown = 0;
 let tutorialTimer = 0;
+let unlocked = {};
 
 // тосты
 const toasts = [];
 function showToast(text, color) {
   toasts.push({ text, color: color || '#fc6', life: 1.8, maxLife: 1.8 });
-  if (toasts.length > 4) toasts.shift();
+  if (toasts.length > 5) toasts.shift();
 }
 let prevShotgunAmmo = 0, prevRifleAmmo = 0;
 
@@ -822,7 +890,8 @@ const UPGRADE_POOL = [
   { id: 'hp',     title: '+20 МАКС HP',      desc: 'И лечит на 20', apply: () => { player.maxHp += 20; player.hp = Math.min(player.maxHp, player.hp + 20); } },
   { id: 'speed',  title: '+10% СКОРОСТЬ',    desc: 'Убегать станет проще', apply: () => { player.speed *= 1.1; } },
   { id: 'ammo',   title: 'ПАТРОНЫ',          desc: '+10 к дробовику, +40 к винтовке', apply: () => { weapons[1].ammo = Math.min(weapons[1].maxAmmo, weapons[1].ammo + 10); weapons[2].ammo = Math.min(weapons[2].maxAmmo, weapons[2].ammo + 40); } },
-  { id: 'crit',   title: '+10% КРИТ ШАНС',   desc: 'Пули чаще бьют в уязвимое', apply: () => { player.critChance = Math.min(0.6, player.critChance + 0.1); } }
+  { id: 'crit',   title: '+10% КРИТ ШАНС',   desc: 'Пули чаще бьют в уязвимое', apply: () => { player.critChance = Math.min(0.6, player.critChance + 0.1); } },
+  { id: 'critmul',title: '+0.5 КРИТ МНОЖИТЕЛЬ', desc: 'Криты бьют ещё больнее', apply: () => { player.critMul += 0.5; } }
 ];
 let upgradeChoices = [];
 let upgradePending = false;
@@ -878,7 +947,14 @@ function spawnBoss() {
     hitFlash: 0, dir: Math.PI/2,
     damaged: true, isBoss: true,
     path: null, pathIdx: 1, pathTimer: 0, stuckTimer: 0,
-    lastX: bx, lastY: by
+    lastX: bx, lastY: by,
+    // атаки
+    slamCd: 2.5, slamCdMax: 2.5,
+    chargeCd: 5, chargeCdMax: 5,
+    summonCd: 10, summonCdMax: 10,
+    chargeState: 'idle', // idle / telegraph / dashing
+    chargeTimer: 0,
+    chargeDir: 0
   };
   enemies.push(boss);
   sfx.bossRoar();
@@ -904,8 +980,6 @@ function validSpawnPoint(zone) {
 
 function startWave() {
   const zone = getZone();
-  const diff = getDiff();
-  // Босс на 10-й волне зоны 1
   if (currentZone === ZONE_STREET && wave === WAVES_TO_WIN) {
     spawnBoss();
     waveState = 'clearing';
@@ -942,6 +1016,7 @@ function nextWave() {
     gameWon = true;
     state = 'victory';
     stopMusic();
+    unlockAchievement('victory');
     showVictory();
     return;
   }
@@ -989,6 +1064,7 @@ function applyPickup(p) {
     mechanicsCollected++;
     showToast('МЕХАНИЗМ ' + mechanicsCollected + '/' + MECHANICS_REQUIRED, '#fd0');
     sfx.pickupMech();
+    if (mechanicsCollected >= MECHANICS_REQUIRED) unlockAchievement('mechanic');
     if (mechanicsCollected >= MECHANICS_REQUIRED && !getZone().door.open) {
       getZone().door.open = true;
       buildGrid(getZone());
@@ -1014,15 +1090,16 @@ function transitionToZone(zoneId) {
   buildGrid(zone);
   player.x = zone.playerStart.x; player.y = zone.playerStart.y;
   enemies.length = 0; bullets.length = 0; particles.length = 0; pickups.length = 0;
-  enemyProjectiles.length = 0; grenades.length = 0; explosions.length = 0; hitMarkers.length = 0;
+  enemyProjectiles.length = 0; grenades.length = 0; explosions.length = 0; hitMarkers.length = 0; bossSlamWaves.length = 0;
   bloodPuddles.length = 0;
   wave = 1; waveState = 'spawning'; intermissionTimer = 0;
   hurtFlash = 0; cameraShake = 0; doorLockedCd = 0;
   if (zone.door) zone.door.open = true;
+  revealFog(zone, player.x, player.y, FOG_RADIUS_CELLS);
   startWave();
 }
 
-// --- БОЙ: КУЛАК, ГРАНАТА ---
+// --- БОЙ ---
 function tryPunch() {
   if (state !== 'playing') return;
   if (punchCooldown > 0) return;
@@ -1046,15 +1123,16 @@ function tryPunch() {
     hitMarkers.push({ x: e.x, y: e.y, life: 0.1, maxLife: 0.1, crit: false });
     if (e.hp <= 0) {
       enemies.splice(i, 1);
-      kills++;
+      kills++; runKills++;
       sfx.zombieDeath();
       spawnParticles(e.x, e.y, 20, '#900', 80);
       bloodPuddles.push({ x: e.x, y: e.y, r: 6 + Math.random()*4 });
       if (bloodPuddles.length > 80) bloodPuddles.shift();
       if (!e.isBoss) dropLoot(e);
+      else onBossKilled();
+      checkKillAchievements();
     }
   }
-  // камера трясётся
   cameraShake = 0.1;
 }
 
@@ -1072,7 +1150,6 @@ function tryThrowGrenade() {
     vy: Math.sin(player.dir) * speed,
     life: 0.9, maxLife: 0.9
   });
-  showToast('ГРАНАТА БРОШЕНА', '#fd0');
 }
 
 function explodeAt(x, y) {
@@ -1092,15 +1169,28 @@ function explodeAt(x, y) {
       spawnParticles(e.x, e.y, 8, '#f80', 100);
       if (e.hp <= 0) {
         enemies.splice(i, 1);
-        kills++;
+        kills++; runKills++;
         sfx.zombieDeath();
         spawnParticles(e.x, e.y, 20, '#900', 100);
         bloodPuddles.push({ x: e.x, y: e.y, r: 6 + Math.random()*4 });
         if (bloodPuddles.length > 80) bloodPuddles.shift();
         if (!e.isBoss) dropLoot(e);
+        else onBossKilled();
+        checkKillAchievements();
       }
     }
   }
+}
+
+function onBossKilled() {
+  showToast('БОСС ПОВЕРЖЕН!', '#0f0');
+  unlockAchievement('bosskill');
+  waveState = 'clearing';
+}
+
+function checkKillAchievements() {
+  if (runKills === 1) unlockAchievement('firstblood');
+  if (runKills >= 100) unlockAchievement('kills100');
 }
 
 // --- UPDATE ---
@@ -1130,6 +1220,7 @@ function update(dt) {
   }
   clampToZone(player, zone);
   resolveEntityWalls(player, zone.walls);
+  revealFog(zone, player.x, player.y, FOG_RADIUS_CELLS);
 
   if (input.aim.x || input.aim.y) player.dir = Math.atan2(input.aim.y, input.aim.x);
   else if (player.moving) player.dir = Math.atan2(input.move.y, input.move.x);
@@ -1223,7 +1314,7 @@ function update(dt) {
     if (hit) bullets.splice(i,1);
   }
 
-  // Вражеские снаряды (плевуны)
+  // Вражеские снаряды
   for (let i = enemyProjectiles.length-1; i >= 0; i--) {
     const p = enemyProjectiles[i];
     p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
@@ -1255,12 +1346,20 @@ function update(dt) {
     }
   }
 
-  // Взрывы (визуал)
+  // Взрывы
   for (let i = explosions.length-1; i >= 0; i--) {
     const ex = explosions[i];
     ex.life -= dt;
     ex.r = ex.maxR * (1 - ex.life / ex.maxLife);
     if (ex.life <= 0) explosions.splice(i,1);
+  }
+
+  // Волны слэма босса
+  for (let i = bossSlamWaves.length-1; i >= 0; i--) {
+    const w = bossSlamWaves[i];
+    w.life -= dt;
+    w.r = w.maxR * (1 - w.life / w.maxLife);
+    if (w.life <= 0) bossSlamWaves.splice(i,1);
   }
 
   // Hit markers
@@ -1274,7 +1373,6 @@ function update(dt) {
     const e = enemies[i];
     if (e.hitFlash > 0) e.hitFlash -= dt;
 
-    // Плевун: периодически стреляет
     if (e.isSpitter) {
       e.spitCd -= dt;
       const dToP = Math.hypot(player.x - e.x, player.y - e.y);
@@ -1288,6 +1386,12 @@ function update(dt) {
       }
     }
 
+    // Босс: атаки
+    if (e.isBoss) {
+      updateBossAttacks(e, dt);
+    }
+
+    // движение
     const movedDist = Math.hypot(e.x - e.lastX, e.y - e.lastY);
     if (movedDist < 0.3) e.stuckTimer += dt;
     else e.stuckTimer = 0;
@@ -1296,53 +1400,60 @@ function update(dt) {
       e.path = null; e.pathTimer = 0; e.stuckTimer = 0;
     }
 
-    e.pathTimer -= dt;
-    if (e.pathTimer <= 0 || !e.path || e.path.length === 0) {
-      e.pathTimer = 0.6;
-      const path = findPath(zone, e.x, e.y, player.x, player.y);
-      if (path && path.length > 1) {
-        const simplified = [path[0]];
-        let last = path[0];
-        for (let k = 1; k < path.length; k++) {
-          const cell = path[k];
-          if (!lineClear(zone, last.c, last.r, cell.c, cell.r)) simplified.push(last);
-          last = cell;
-        }
-        simplified.push(path[path.length-1]);
-        e.path = simplified; e.pathIdx = 1;
-      } else e.path = null;
-    }
+    // Во время рывка босс не ищет путь
+    if (!(e.isBoss && e.chargeState === 'dashing')) {
+      e.pathTimer -= dt;
+      if (e.pathTimer <= 0 || !e.path || e.path.length === 0) {
+        e.pathTimer = 0.6;
+        const path = findPath(zone, e.x, e.y, player.x, player.y);
+        if (path && path.length > 1) {
+          const simplified = [path[0]];
+          let last = path[0];
+          for (let k = 1; k < path.length; k++) {
+            const cell = path[k];
+            if (!lineClear(zone, last.c, last.r, cell.c, cell.r)) simplified.push(last);
+            last = cell;
+          }
+          simplified.push(path[path.length-1]);
+          e.path = simplified; e.pathIdx = 1;
+        } else e.path = null;
+      }
 
-    let targetX = null, targetY = null;
-    if (e.path && e.pathIdx < e.path.length) {
-      const c = e.path[e.pathIdx];
-      targetX = c.c*CELL + CELL/2; targetY = c.r*CELL + CELL/2;
-      if (Math.hypot(targetX - e.x, targetY - e.y) < 6) {
-        e.pathIdx++;
-        if (e.pathIdx >= e.path.length) e.path = null;
+      let targetX = null, targetY = null;
+      if (e.path && e.pathIdx < e.path.length) {
+        const c = e.path[e.pathIdx];
+        targetX = c.c*CELL + CELL/2; targetY = c.r*CELL + CELL/2;
+        if (Math.hypot(targetX - e.x, targetY - e.y) < 6) {
+          e.pathIdx++;
+          if (e.pathIdx >= e.path.length) e.path = null;
+        }
+      } else {
+        const pc = Math.floor(player.x/CELL), pr = Math.floor(player.y/CELL);
+        const ec = Math.floor(e.x/CELL), er = Math.floor(e.y/CELL);
+        if (lineClear(zone, ec, er, pc, pr)) { targetX = player.x; targetY = player.y; }
+        else {
+          const step = greedyStep(zone, e.x, e.y, player.x, player.y);
+          if (step) { targetX = step.x; targetY = step.y; }
+          else { targetX = e.x; targetY = e.y; }
+        }
+      }
+      if (targetX !== null) {
+        const dx = targetX - e.x, dy = targetY - e.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 1) {
+          e.x += (dx/dist) * e.speed * dt;
+          e.y += (dy/dist) * e.speed * dt;
+          e.dir = Math.atan2(dy, dx);
+        }
       }
     } else {
-      const pc = Math.floor(player.x/CELL), pr = Math.floor(player.y/CELL);
-      const ec = Math.floor(e.x/CELL), er = Math.floor(e.y/CELL);
-      if (lineClear(zone, ec, er, pc, pr)) { targetX = player.x; targetY = player.y; }
-      else {
-        const step = greedyStep(zone, e.x, e.y, player.x, player.y);
-        if (step) { targetX = step.x; targetY = step.y; }
-        else { targetX = e.x; targetY = e.y; }
-      }
-    }
-    if (targetX !== null) {
-      const dx = targetX - e.x, dy = targetY - e.y;
-      const dist = Math.hypot(dx, dy);
-      if (dist > 1) {
-        e.x += (dx/dist) * e.speed * dt;
-        e.y += (dy/dist) * e.speed * dt;
-        e.dir = Math.atan2(dy, dx);
-      }
+      // рывок
+      e.x += Math.cos(e.chargeDir) * e.speed * 4 * dt;
+      e.y += Math.sin(e.chargeDir) * e.speed * 4 * dt;
+      e.dir = e.chargeDir;
     }
     clampToZone(e, zone);
 
-    // расталкивание (босс не толкается)
     if (!e.isBoss) {
       for (let j = 0; j < enemies.length; j++) {
         if (j === i) continue;
@@ -1372,16 +1483,14 @@ function update(dt) {
 
     if (e.hp <= 0) {
       enemies.splice(i, 1);
-      kills++;
+      kills++; runKills++;
       sfx.zombieDeath();
       spawnParticles(e.x, e.y, e.isBoss ? 60 : 20, '#900', 100);
       bloodPuddles.push({ x: e.x, y: e.y, r: (e.isBoss ? 20 : 6) + Math.random()*4 });
       if (bloodPuddles.length > 80) bloodPuddles.shift();
       if (!e.isBoss) dropLoot(e);
-      if (e.isBoss) {
-        showToast('БОСС ПОВЕРЖЕН!', '#0f0');
-        waveState = 'clearing';
-      }
+      else onBossKilled();
+      checkKillAchievements();
     }
   }
 
@@ -1410,11 +1519,86 @@ function update(dt) {
     if (toasts[i].life <= 0) toasts.splice(i,1);
   }
 
+  if (wave >= 5) unlockAchievement('wave5');
+
   if (player.hp <= 0) {
     state = 'gameover';
     stopMusic();
     sfx.gameover();
     showGameOver();
+  }
+}
+
+// --- АТАКИ БОССА ---
+function updateBossAttacks(boss, dt) {
+  const dToP = Math.hypot(player.x - boss.x, player.y - boss.y);
+
+  if (boss.chargeState === 'idle') {
+    boss.slamCd -= dt;
+    boss.chargeCd -= dt;
+    boss.summonCd -= dt;
+
+    // SLAM: если близко
+    if (boss.slamCd <= 0 && dToP < 90) {
+      boss.slamCd = boss.slamCdMax;
+      sfx.bossSlam();
+      cameraShake = 0.3;
+      vibrate(50);
+      bossSlamWaves.push({ x: boss.x, y: boss.y, r: 0, maxR: 80, life: 0.4, maxLife: 0.4 });
+      // урон по площади
+      if (dToP < 80) {
+        const dmg = 20 * getDiff().dmgMul;
+        player.hp -= dmg;
+        hurtFlash = Math.min(1, hurtFlash + 0.6);
+        spawnParticles(player.x, player.y, 8, '#f00', 80);
+      }
+    }
+
+    // SUMMON: раз в 10 сек
+    if (boss.summonCd <= 0) {
+      boss.summonCd = boss.summonCdMax;
+      sfx.bossRoar();
+      const zone = getZone();
+      for (let k = 0; k < 3; k++) {
+        const ang = Math.random() * Math.PI * 2;
+        const rad = 50 + Math.random() * 30;
+        const sx = boss.x + Math.cos(ang) * rad;
+        const sy = boss.y + Math.sin(ang) * rad;
+        const type = Math.random() < 0.5 ? 'runner' : 'walker';
+        spawnEnemy(type, sx, sy, 1 + (wave-1)*0.12, 1 + (wave-1)*0.03);
+      }
+      showToast('БОСС ПРИЗЫВАЕТ СТАДО', '#a0a');
+    }
+
+    // CHARGE: если далеко
+    if (boss.chargeCd <= 0 && dToP > 70 && dToP < 300) {
+      boss.chargeCd = boss.chargeCdMax;
+      boss.chargeState = 'telegraph';
+      boss.chargeTimer = 0.5;
+      sfx.bossCharge();
+    }
+  } else if (boss.chargeState === 'telegraph') {
+    boss.chargeTimer -= dt;
+    // босс слегка трясётся (телеграф)
+    if (boss.chargeTimer <= 0) {
+      boss.chargeState = 'dashing';
+      boss.chargeTimer = 0.6;
+      boss.chargeDir = Math.atan2(player.y - boss.y, player.x - boss.x);
+    }
+  } else if (boss.chargeState === 'dashing') {
+    boss.chargeTimer -= dt;
+    // урон при касании
+    if (dToP < (boss.w/2 + player.w/2)) {
+      if (hurtSfxCd <= 0) {
+        player.hp -= 15 * getDiff().dmgMul;
+        hurtFlash = Math.min(1, hurtFlash + 0.4);
+        cameraShake = 0.2;
+        sfx.hurt(); hurtSfxCd = 0.5;
+      }
+    }
+    if (boss.chargeTimer <= 0) {
+      boss.chargeState = 'idle';
+    }
   }
 }
 
@@ -1432,9 +1616,9 @@ function resetRun() {
   zone.door.open = false;
   player.x = zone.playerStart.x; player.y = zone.playerStart.y;
   enemies.length = 0; bloodPuddles.length = 0; pickups.length = 0; particles.length = 0; bullets.length = 0;
-  enemyProjectiles.length = 0; grenades.length = 0; explosions.length = 0; hitMarkers.length = 0;
+  enemyProjectiles.length = 0; grenades.length = 0; explosions.length = 0; hitMarkers.length = 0; bossSlamWaves.length = 0;
   toasts.length = 0;
-  wave = 1; kills = 0; waveState = 'spawning'; intermissionTimer = 0;
+  wave = 1; kills = 0; runKills = 0; waveState = 'spawning'; intermissionTimer = 0;
   mechanicsCollected = 0; zombieKillsSinceMech = 0;
   hurtFlash = 0; cameraShake = 0; hurtSfxCd = 0; doorOpenMsgTimer = 0; doorLockedCd = 0;
   prevShotgunAmmo = 0; prevRifleAmmo = 0;
@@ -1445,6 +1629,7 @@ function resetRun() {
   punchCooldown = 0;
   grenadeCooldown = 0;
   grenadeCount = 2;
+  revealFog(zone, player.x, player.y, FOG_RADIUS_CELLS);
 }
 
 function fireWeapon(wpn) {
@@ -1490,7 +1675,6 @@ function spawnParticles(x, y, count, color, speed) {
   }
 }
 
-// --- АПГРЕЙДЫ ---
 function openUpgrade() {
   upgradeChoices = rollUpgrades();
   upgradePending = true;
@@ -1565,6 +1749,16 @@ function render() {
   for (let x = ox; x < GAME_W; x += cell) { ctx.beginPath(); ctx.moveTo(x+0.5, 0); ctx.lineTo(x+0.5, GAME_H); ctx.stroke(); }
   for (let y = oy; y < GAME_H; y += cell) { ctx.beginPath(); ctx.moveTo(0, y+0.5); ctx.lineTo(GAME_W, y+0.5); ctx.stroke(); }
 
+  // волны слэма
+  for (const w of bossSlamWaves) {
+    const a = w.life / w.maxLife;
+    ctx.globalAlpha = a * 0.6;
+    ctx.strokeStyle = '#f60';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(w.x - camera.x, w.y - camera.y, w.r, 0, Math.PI*2); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
   ctx.fillStyle = '#300';
   for (const b of bloodPuddles) {
     const sx = b.x - camera.x, sy = b.y - camera.y;
@@ -1619,13 +1813,10 @@ function render() {
   }
 
   for (const b of bullets) { ctx.fillStyle = b.color; ctx.fillRect(b.x - camera.x - 1.5, b.y - camera.y - 1.5, 3, 3); }
-
   for (const p of enemyProjectiles) {
     ctx.fillStyle = '#8f4';
     ctx.beginPath(); ctx.arc(p.x - camera.x, p.y - camera.y, 3, 0, Math.PI*2); ctx.fill();
   }
-
-  // Гранаты
   for (const g of grenades) {
     ctx.fillStyle = '#0a0';
     ctx.fillRect(g.x - camera.x - 3, g.y - camera.y - 3, 6, 6);
@@ -1634,8 +1825,6 @@ function render() {
       ctx.fillStyle = '#f00'; ctx.fillRect(g.x - camera.x - 1, g.y - camera.y - 5, 2, 2);
     }
   }
-
-  // Взрывы
   for (const ex of explosions) {
     const alpha = ex.life / ex.maxLife;
     ctx.globalAlpha = alpha * 0.6;
@@ -1651,8 +1840,18 @@ function render() {
   for (const e of enemies) {
     const sx = e.x - camera.x, sy = e.y - camera.y;
     if (sx < -40 || sy < -40 || sx > GAME_W+40 || sy > GAME_H+40) continue;
+    const isTelegraph = e.isBoss && e.chargeState === 'telegraph';
+    const isDashing = e.isBoss && e.chargeState === 'dashing';
     ctx.save(); ctx.translate(sx, sy); ctx.rotate(e.dir + Math.PI/2);
-    ctx.fillStyle = e.hitFlash > 0 ? '#fff' : e.color;
+    if (isTelegraph) {
+      const k = 1 + Math.sin(performance.now()/50) * 0.1;
+      ctx.scale(k, k);
+      ctx.fillStyle = '#f66';
+    } else if (isDashing) {
+      ctx.fillStyle = '#f22';
+    } else {
+      ctx.fillStyle = e.hitFlash > 0 ? '#fff' : e.color;
+    }
     ctx.fillRect(-e.w/2, -e.h/2, e.w, e.h);
     ctx.fillStyle = e.isBoss ? '#611' : '#2a3'; ctx.fillRect(-4, -e.h/2 - 2, 8, 6);
     ctx.fillStyle = e.isBoss ? '#f80' : '#f00'; ctx.fillRect(-3, -e.h/2, 2, 2); ctx.fillRect(1, -e.h/2, 2, 2);
@@ -1681,7 +1880,6 @@ function render() {
   }
   ctx.globalAlpha = 1;
 
-  // Hit markers
   for (const m of hitMarkers) {
     const a = m.life / m.maxLife;
     const s = 4, len = 3;
@@ -1774,7 +1972,6 @@ function drawFireButton() {
 }
 
 function drawActionButtons() {
-  // КУЛАК
   const p = punchButton;
   ctx.globalAlpha = punchCooldown > 0 ? 0.4 : 0.75;
   ctx.fillStyle = p.pressed ? '#800' : '#300';
@@ -1785,7 +1982,6 @@ function drawActionButtons() {
   ctx.fillText('КУЛАК', p.x, p.y + 3);
   ctx.globalAlpha = 1;
 
-  // ГРАНАТА
   const g = grenadeButton;
   ctx.globalAlpha = grenadeCount <= 0 ? 0.3 : 0.75;
   ctx.fillStyle = g.pressed ? '#080' : '#030';
@@ -1803,21 +1999,48 @@ function drawMinimap() {
   const zone = getZone();
   const mw = 50, mh = 35;
   const mx = GAME_W - mw - 6, my = 6;
-  const scale = Math.min(mw / zone.w, mh / zone.h);
+  const scaleX = mw / zone.w, scaleY = mh / zone.h;
+  const scale = Math.min(scaleX, scaleY);
   ctx.fillStyle = 'rgba(0,0,0,0.7)';
   ctx.fillRect(mx, my, mw, mh);
   ctx.strokeStyle = '#600'; ctx.strokeRect(mx+0.5, my+0.5, mw-1, mh-1);
-  ctx.fillStyle = '#400';
-  for (const wall of zone.walls) {
-    ctx.fillRect(mx + wall.x*scale, my + wall.y*scale, Math.max(1, wall.w*scale), Math.max(1, wall.h*scale));
+  // стены (только там, где туман открыт)
+  if (zone.fog) {
+    ctx.fillStyle = '#400';
+    for (const wall of zone.walls) {
+      const c0 = Math.floor(wall.x / CELL), r0 = Math.floor(wall.y / CELL);
+      const c1 = Math.ceil((wall.x + wall.w) / CELL), r1 = Math.ceil((wall.y + wall.h) / CELL);
+      // рисуем, если хотя бы одна клетка открыта
+      let anyVisible = false;
+      for (let r = r0; r < r1 && !anyVisible; r++) for (let c = c0; c < c1; c++) {
+        if (r >= 0 && r < zone.grid.rows && c >= 0 && c < zone.grid.cols && zone.fog[r*zone.grid.cols + c]) { anyVisible = true; break; }
+      }
+      if (anyVisible) {
+        ctx.fillRect(mx + wall.x*scale, my + wall.y*scale, Math.max(1, wall.w*scale), Math.max(1, wall.h*scale));
+      }
+    }
+  } else {
+    ctx.fillStyle = '#400';
+    for (const wall of zone.walls) {
+      ctx.fillRect(mx + wall.x*scale, my + wall.y*scale, Math.max(1, wall.w*scale), Math.max(1, wall.h*scale));
+    }
   }
   if (zone.door) {
     const blink = Math.floor(performance.now()/300) % 2 === 0;
-    ctx.fillStyle = zone.door.open ? (blink ? '#0f0' : '#0a0') : (blink ? '#fd0' : '#a80');
-    ctx.fillRect(mx + zone.door.x*scale, my + zone.door.y*scale, Math.max(2, zone.door.w*scale), Math.max(2, zone.door.h*scale));
+    const dc = Math.floor((zone.door.x + zone.door.w/2) / CELL), dr = Math.floor((zone.door.y + zone.door.h/2) / CELL);
+    const doorVisible = !zone.fog || (dr >= 0 && dr < zone.grid.rows && dc >= 0 && dc < zone.grid.cols && zone.fog[dr*zone.grid.cols + dc]);
+    if (doorVisible) {
+      ctx.fillStyle = zone.door.open ? (blink ? '#0f0' : '#0a0') : (blink ? '#fd0' : '#a80');
+      ctx.fillRect(mx + zone.door.x*scale, my + zone.door.y*scale, Math.max(2, zone.door.w*scale), Math.max(2, zone.door.h*scale));
+    }
   }
+  // враги — только в открытых клетках
   ctx.fillStyle = '#f00';
-  for (const e of enemies) ctx.fillRect(mx + e.x*scale - 1, my + e.y*scale - 1, 2, 2);
+  for (const e of enemies) {
+    const ec = Math.floor(e.x / CELL), er = Math.floor(e.y / CELL);
+    const visible = !zone.fog || (er >= 0 && er < zone.grid.rows && ec >= 0 && ec < zone.grid.cols && zone.fog[er*zone.grid.cols + ec]);
+    if (visible) ctx.fillRect(mx + e.x*scale - 1, my + e.y*scale - 1, 2, 2);
+  }
   ctx.fillStyle = '#0f0';
   ctx.fillRect(mx + player.x*scale - 1, my + player.y*scale - 1, 2, 2);
 }
