@@ -679,40 +679,15 @@ const zones = [
       { x: 80, y: 60 }, { x: 880, y: 60 },
       { x: 80, y: 460 }, { x: 880, y: 460 }
     ];
-    // источники света: свечи, люстры, иконы/кресты
-    const lights = [
-      // люстры над нефом (3)
-      { x: 360, y: 300, r: 70, color: 'rgba(255,200,80,0.35)', type: 'chandelier' },
-      { x: 480, y: 300, r: 70, color: 'rgba(255,200,80,0.35)', type: 'chandelier' },
-      { x: 600, y: 300, r: 70, color: 'rgba(255,200,80,0.35)', type: 'chandelier' },
-      // свечи по стенам
-      { x: 140, y: 200, r: 40, color: 'rgba(255,180,60,0.4)', type: 'candle' },
-      { x: 140, y: 400, r: 40, color: 'rgba(255,180,60,0.4)', type: 'candle' },
-      { x: 820, y: 200, r: 40, color: 'rgba(255,180,60,0.4)', type: 'candle' },
-      { x: 820, y: 400, r: 40, color: 'rgba(255,180,60,0.4)', type: 'candle' },
-      // свечи на лавках
-      { x: 320, y: 176, r: 35, color: 'rgba(255,180,60,0.4)', type: 'candle' },
-      { x: 640, y: 176, r: 35, color: 'rgba(255,180,60,0.4)', type: 'candle' },
-      { x: 320, y: 386, r: 35, color: 'rgba(255,180,60,0.4)', type: 'candle' },
-      { x: 640, y: 386, r: 35, color: 'rgba(255,180,60,0.4)', type: 'candle' },
-      // иконы/кресты — слабый свет
-      { x: 40, y: 120, r: 40, color: 'rgba(200,150,60,0.25)', type: 'icon' },
-      { x: 900, y: 120, r: 40, color: 'rgba(200,150,60,0.25)', type: 'icon' },
-      { x: 40, y: 300, r: 35, color: 'rgba(200,150,60,0.25)', type: 'cross' },
-      { x: 900, y: 300, r: 35, color: 'rgba(200,150,60,0.25)', type: 'cross' },
-      { x: 480, y: 60, r: 35, color: 'rgba(200,150,60,0.25)', type: 'cross' }
-    ];
     return {
       id: ZONE_CHURCH, w, h, walls, door, spawnPoints,
       floor: 'church',
-      darkness: 0.45,
       playerStart: { x: 480, y: 470 },
       decor: [
         { x: 40, y: 120, type: 'icon' }, { x: 900, y: 120, type: 'icon' },
         { x: 40, y: 300, type: 'cross' }, { x: 900, y: 300, type: 'cross' },
         { x: 480, y: 60, type: 'cross' }
-      ],
-      lights
+      ]
     };
   })(),
   (function buildStreet() {
@@ -734,25 +709,11 @@ const zones = [
       { x: 100, y: 440 }, { x: 860, y: 440 },
       { x: 480, y: 60 }, { x: 480, y: 480 }
     ];
-    // фонари + фары машин
-    const lights = [
-      { x: 220, y: 200, r: 80, color: 'rgba(255,220,120,0.35)', type: 'lamp' },
-      { x: 740, y: 240, r: 80, color: 'rgba(255,220,120,0.35)', type: 'lamp' },
-      { x: 220, y: 380, r: 60, color: 'rgba(255,220,120,0.3)', type: 'lamp' },
-      { x: 740, y: 460, r: 60, color: 'rgba(255,220,120,0.3)', type: 'lamp' },
-      // фары машин (слабые)
-      { x: 260, y: 160, r: 45, color: 'rgba(220,220,255,0.2)', type: 'carLight' },
-      { x: 780, y: 200, r: 45, color: 'rgba(220,220,255,0.2)', type: 'carLight' },
-      { x: 440, y: 360, r: 45, color: 'rgba(220,220,255,0.2)', type: 'carLight' },
-      { x: 700, y: 420, r: 45, color: 'rgba(220,220,255,0.2)', type: 'carLight' }
-    ];
     return {
       id: ZONE_STREET, w, h, walls, door, spawnPoints,
       floor: 'street',
-      darkness: 0.28,
       playerStart: { x: 480, y: 480 },
-      decor: [],
-      lights
+      decor: []
     };
   })()
 ];
@@ -976,6 +937,7 @@ let upgradePending = false;
 
 function rollUpgrades() {
   const pool = UPGRADE_POOL.slice();
+  // если крест уже есть — убираем его из пула
   if (player.hasCross) {
     const idx = pool.findIndex(u => u.id === 'cross');
     if (idx >= 0) pool.splice(idx, 1);
@@ -1837,62 +1799,6 @@ function drawTutorial() {
   ctx.globalAlpha = 1;
 }
 
-// === ОСВЕЩЕНИЕ ===
-function drawLighting(zone) {
-  const darkness = zone.darkness || 0.3;
-  if (darkness <= 0) return;
-
-  // 1. Затемняющий слой
-  ctx.save();
-  ctx.fillStyle = 'rgba(0,0,0,' + darkness + ')';
-  ctx.fillRect(0, 0, GAME_W, GAME_H);
-
-  // 2. Вырезаем свет вокруг игрока (радиус 120)
-  ctx.globalCompositeOperation = 'destination-out';
-  const px = player.x - camera.x, py = player.y - camera.y;
-  const grad = ctx.createRadialGradient(px, py, 10, px, py, 120);
-  grad.addColorStop(0, 'rgba(0,0,0,1)');
-  grad.addColorStop(0.55, 'rgba(0,0,0,0.7)');
-  grad.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = grad;
-  ctx.beginPath(); ctx.arc(px, py, 120, 0, Math.PI*2); ctx.fill();
-
-  // 3. Источники света (свечи, люстры, иконы, фонари, фары)
-  const lights = zone.lights || [];
-  for (const L of lights) {
-    const sx = L.x - camera.x, sy = L.y - camera.y;
-    if (sx < -L.r || sy < -L.r || sx > GAME_W + L.r || sy > GAME_H + L.r) continue;
-    const lg = ctx.createRadialGradient(sx, sy, 0, sx, sy, L.r);
-    lg.addColorStop(0, 'rgba(0,0,0,0.9)');
-    lg.addColorStop(0.6, 'rgba(0,0,0,0.5)');
-    lg.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = lg;
-    ctx.beginPath(); ctx.arc(sx, sy, L.r, 0, Math.PI*2); ctx.fill();
-  }
-  ctx.restore();
-
-  // 4. Тёплые ореолы поверх — сам «свет» (аддитивно)
-  ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
-  for (const L of lights) {
-    const sx = L.x - camera.x, sy = L.y - camera.y;
-    if (sx < -L.r || sy < -L.r || sx > GAME_W + L.r || sy > GAME_H + L.r) continue;
-    const lg = ctx.createRadialGradient(sx, sy, 0, sx, sy, L.r);
-    lg.addColorStop(0, L.color);
-    lg.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = lg;
-    ctx.beginPath(); ctx.arc(sx, sy, L.r, 0, Math.PI*2); ctx.fill();
-  }
-  // лёгкий ореол вокруг игрока
-  const px2 = player.x - camera.x, py2 = player.y - camera.y;
-  const pg = ctx.createRadialGradient(px2, py2, 0, px2, py2, 120);
-  pg.addColorStop(0, 'rgba(255,220,160,0.08)');
-  pg.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = pg;
-  ctx.beginPath(); ctx.arc(px2, py2, 120, 0, Math.PI*2); ctx.fill();
-  ctx.restore();
-}
-
 function render() {
   const zone = getZone();
   ctx.fillStyle = zone.floor === 'church' ? '#0a0000' : '#080808';
@@ -2062,12 +1968,6 @@ function render() {
     ctx.stroke();
     ctx.globalAlpha = 1;
   }
-
-  // ОСВЕЩЕНИЕ — поверх всего игрового, но под HUD
-  if (state === 'playing' || state === 'paused' || state === 'upgrade') {
-    drawLighting(zone);
-  }
-
   if (hurtFlash > 0) {
     const a = Math.min(0.6, hurtFlash);
     const grad = ctx.createRadialGradient(GAME_W/2, GAME_H/2, GAME_H*0.3, GAME_W/2, GAME_H/2, GAME_W*0.7);
@@ -2145,10 +2045,12 @@ function drawActionButtons() {
   ctx.strokeStyle = player.hasCross ? '#eee' : '#f80'; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI*2); ctx.stroke();
   if (player.hasCross) {
+    // белый крест
     ctx.fillStyle = '#fff';
     ctx.fillRect(p.x - 1, p.y - 7, 2, 14);
     ctx.fillRect(p.x - 5, p.y - 1, 10, 2);
   } else {
+    // кулак
     ctx.fillStyle = '#fca'; ctx.font = 'bold 8px monospace'; ctx.textAlign = 'center';
     ctx.fillText('КУЛАК', p.x, p.y + 3);
   }
@@ -2166,6 +2068,7 @@ function drawActionButtons() {
   ctx.fillText('' + grenadeCount, g.x, g.y + 8);
   ctx.globalAlpha = 1;
 
+  // Дэш
   const d = dashButton;
   ctx.globalAlpha = player.dashCd > 0 ? 0.3 : 0.75;
   ctx.fillStyle = d.pressed ? '#06a' : '#013';
